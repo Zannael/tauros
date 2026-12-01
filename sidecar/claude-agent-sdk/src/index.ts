@@ -407,8 +407,12 @@ async function runDirectMcpTestTurn(
 
   type Step = { tool: string; arguments?: Record<string, unknown>; native?: boolean };
   let directive: Step & { delay_ms?: number; steps?: Step[] };
+  // The window may put context blocks before the directive on the last line
+  // (AGT-012); they are reported so tests see what the turn received.
+  const cut = message.text.lastIndexOf('\n');
+  if (cut >= 0) emitEvent(sessionId, { type: 'status', turn_id: turnId, message: `context:${message.text.slice(0, cut)}` });
   try {
-    directive = JSON.parse(message.text);
+    directive = JSON.parse(message.text.slice(cut + 1));
   } catch {
     directive = { tool: 'tauros_status', arguments: {} };
   }

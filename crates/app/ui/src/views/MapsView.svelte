@@ -8,7 +8,8 @@
   import Icon from '../components/Icon.svelte';
   import Popover from '../components/Popover.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import { maps, project, emu, chat, viewActions, miniGame } from '../lib/app.js';
+  import { maps, project, emu, chat, viewActions, viewContext, miniGame } from '../lib/app.js';
+  import { mapsContext } from '../lib/context.js';
   import { TILE, ZOOMS, tileClass, eventLabel, kindIndex } from '../lib/maps.js';
   import { t } from '../lib/i18n.js';
   const { current, loading, error, tile, tileCheck, selectedEvent, settings } = maps;
@@ -87,6 +88,13 @@
     ]);
   });
   onDestroy(() => viewActions.set([]));
+
+  // What the agent is told the user is looking at (AGT-012).
+  $effect(() => {
+    viewContext.set(mapsContext({ map: m, loading: $loading, error: $error, tile: $tile, block: picked,
+      eventIndex: $selectedEvent, settings: s, refusal, label: $t('Maps') }));
+  });
+  onDestroy(() => viewContext.update((c) => (c?.view === 'maps' ? null : c)));
 
   // The live position is read while the view is open and a game runs.
   let timer;

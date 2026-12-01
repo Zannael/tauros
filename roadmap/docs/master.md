@@ -3339,3 +3339,78 @@ minute here).
 view. The one reported issue, the Events panel overflowing at the right (Open
 destination button and coordinate column cut), was fixed by constraining the
 panel's grid and list items and checked on an isolated display.
+
+## View-aware agent context (AGT-012, 2026-12-01)
+
+**Owner request (Simone, 2026-11-28), recorded in AGT-012:** every message carries
+what the user is looking at, shown as a removable chip, for Claude, Codex and
+Antigravity.
+
+**Implementation decisions (agent):**
+- Format: a second plain-text block, `[Tauros View Context]`, after the APP-003
+  `[Tauros Workspace Context]` and before the user's text
+  (`tauros_app::view_context::compose_message`, `crates/app/src/view_context.rs`).
+  Lines are `key: value`: `about` (a snapshot of the window, verify through tools),
+  `view`, `status` (`current`, `stale`, `unavailable` with a reason) and the
+  view's items. Keys are lowercased to `[a-z0-9_]`, values are flattened to one line
+  (control characters become spaces), at most 600 characters each and 24 items
+  (`omitted_items` counts the rest). The provider-agnostic text keeps the three
+  adapters identical; no adapter code changed.
+- No duplication of APP-003: the boot point, launch target, live map and position
+  and ROM state stay in the workspace block; view items do not repeat them.
+- Views declare their context the way they declare header actions: a
+  `viewContext` store set by the view and cleared on destroy only if it is still
+  the view's own; `activeContext` falls back to the view's name for views that
+  declare nothing (Settings, Map generator; Trainers, Scripts and Graphics add
+  theirs with APP-002, APP-009 and GFX-002). Builders are pure functions in
+  `crates/app/ui/src/lib/context.js` (Maps, Emulator, History, Project).
+- Maps: open map with size and tilesets, refusal, selected tile with metatile,
+  collision class, elevation and behaviour, the selected event as
+  `<kind> #<number within kind> at (x, y)` with its fields and extensions (or the
+  events on the selected tile), overlay, events, grid, zoom and following.
+  Emulator: ROM name and short sha256, state and speed, frame only when paused (so
+  a running game's context is stable and a removed chip stays removed), open tools
+  tab. History: selected change (short commit, time, provenance or origin,
+  summary) and filter. Project: last build and test run from the window, with the
+  first error and up to five failing cases.
+- Chip: summary and, on hover, the block; × stores the context's key and leaves
+  it out until the context changes; the sent message shows "Seen: …". The chat
+  sends `viewContext` to `chat_send`, which takes it as an optional field.
+- Found and fixed while checking: after a turn the Maps view reloaded and dropped
+  the selection, so "this warp" lost its referent; `maps.reload` now keeps the
+  selected event (same index and kind) or tile. Choosing another tile now clears an
+  event selected elsewhere. The panel's `.agent` class also styled agent
+  messages (fixed width, horizontal scroll); it is now `.agent-panel`.
+
+**Verified 2026-12-01 UTC:**
+- `cargo test -p tauros-app --lib view_context` (4: block lines, stale/unavailable
+  reasons, one-line bounded values and forged keys, block order) and
+  `cargo test -p tauros-app --test view_context` (3): the deterministic Antigravity
+  ACP, Codex app-server and Claude sidecar (`direct_mcp`) peers each received the
+  workspace block, then the view block with the selected warp, before the message;
+  Antigravity without the view block after removal; the Claude driver still ran the
+  directive on the last line. The peers gained a `context?` echo (the sidecar
+  reports the lines before its directive as a status).
+- `npm --prefix crates/app/ui test` 62 passed, including `context.test.js` (each
+  view's items and chip summary, stable emulator key, IPC payload, message with and
+  without context) and the Maps reload selection test.
+- Built UI with a mocked Tauri API in the built-in browser: selecting warp #1 on a
+  mock Route 101 showed the chip `Maps · MAP_ROUTE101 · warp #1 (5, 7)`; sending
+  passed that view block to `chat_send`; the selection and chip survived the
+  turn; × sent `viewContext: null`; a new selection brought the chip back; the
+  Emulator (no game: unavailable), History, Project, Settings and Map generator
+  chips matched their views.
+- `cargo clippy -p tauros-app --tests -- -D warnings`; `cargo test -p tauros-app`.
+
+**Not verified / limits.** The Project view only knows builds and tests started
+from the window in this session, not those the agent ran. The chip is not an
+access control: the workspace block is always sent with a project. Context is read
+when Send is pressed; a selection changed while a turn runs is seen on the next
+message.
+
+**Owner acceptance 2026-12-01:** on director-scene-mcp004 the Owner selected a warp
+in the Maps view and asked the agent to change its destination without naming the
+map or coordinates. The agent identified the warp of `MAP_METEOR_FALLS_B1F_1R`,
+pointed it to `MAP_LITTLEROOT_TOWN_BRENDANS_HOUSE_1F` warp 0 through native Edit,
+built, booted and confirmed arrival in Brendan's house (group 1, map 0); History
+recorded the change as AI-generated. The Owner reported that it works.

@@ -39,6 +39,7 @@ use tauros_app::emu_inspect::{
 };
 use tauros_app::history::{list_history, undo_to, HistoryEntry, UndoReceipt};
 use tauros_app::launch::{Launch, PreparedLaunch, USAGE};
+use tauros_app::view_context::{compose_message, ViewContext};
 use tauros_app::mcp_host::{AgentEmuContext, BuildAndBoot, LastBootTarget, ProjectSession};
 use tauros_app::playback::{buttons_from_mask, emulator_thread, Command, PlaybackStatus};
 use tauros_connector_gen3::toolchain::Toolchain;
@@ -539,17 +540,16 @@ fn chat_send(
     selected_map: Option<String>,
     selected_x: Option<i16>,
     selected_y: Option<i16>,
+    view_context: Option<ViewContext>,
     on_event: Channel<AgentEvent>,
 ) -> Result<String, String> {
     let login = app.codex_login.lock().unwrap();
     if login.pending() { return Err("finish or cancel ChatGPT sign-in before sending".into()); }
     if app.antigravity_login.lock().unwrap().pending() { return Err("finish or cancel Google sign-in before sending".into()); }
-    let payload = if let Some(project) = &app.project {
-        let ctx = project.agent_context(selected_map, selected_x, selected_y, launch_target_for_app(&app));
-        format!("{}\n{}", ctx.to_prompt_block(), text.trim())
-    } else {
-        text
-    };
+    let workspace = app.project.as_ref().map(|project| {
+        project.agent_context(selected_map, selected_x, selected_y, launch_target_for_app(&app)).to_prompt_block()
+    });
+    let payload = compose_message(workspace.as_deref(), view_context.as_ref(), &text);
     let turn = app.chat.send(&payload, move |event| {
         let _ = on_event.send(event);
     })?;

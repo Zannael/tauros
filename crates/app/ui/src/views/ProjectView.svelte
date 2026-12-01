@@ -4,7 +4,8 @@
   import { onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import ProjectsCard from '../components/ProjectsCard.svelte';
-  import { chat, project, history, navigate, viewActions } from '../lib/app.js';
+  import { chat, project, history, navigate, viewActions, viewContext } from '../lib/app.js';
+  import { projectContext } from '../lib/context.js';
   import { t } from '../lib/i18n.js';
   const { project: path, busy: agentBusy } = chat;
   const { info, operation, build, tests, live, point } = project;
@@ -27,6 +28,8 @@
     ]);
   });
   onDestroy(() => viewActions.set([]));
+  $effect(() => { viewContext.set(projectContext({ name, build: $build, tests: $tests, label: $t('Project') })); });
+  onDestroy(() => viewContext.update((c) => (c?.view === 'project' ? null : c)));
   let loaded = false;
   $effect(() => { if ($info && !loaded) { loaded = true; history.load(); project.refreshLive(); } });
 

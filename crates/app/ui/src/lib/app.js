@@ -14,6 +14,7 @@ import { createMapgen } from './mapgen.js';
 import { createMaps } from './maps.js';
 import { createGame } from './game.js';
 import { createProjects, pointsStore } from './projects.js';
+import { defaultContext, contextKey } from './context.js';
 
 // Views in navigation order. Planned ones are shown disabled with their task.
 export const VIEWS = [
@@ -35,12 +36,23 @@ export const view = writable('project');
 export const paletteOpen = writable(false);
 export const miniGame = writable(false);       // compact game player outside the Emulator view
 export const viewActions = writable([]);       // header actions of the active view
+export const viewContext = writable(null);     // what the active view shows, for the agent (AGT-012)
+export const contextDismissed = writable('');  // key of the context the user removed from the next message
+
+// The active view's declared context, or just the view when it declares none.
+export const activeContext = derived([view, viewContext, t], ([$view, $ctx, $t]) =>
+  ($ctx?.view === $view ? $ctx : defaultContext($view, $t(VIEWS.find((v) => v.id === $view)?.label || $view))));
+// What the next message carries: removing the chip drops it until the context changes.
+export const sentContext = derived([activeContext, contextDismissed], ([$ctx, $gone]) => (contextKey($ctx) === $gone ? null : $ctx));
 
 export const emu = createEmu({ ipc, notify, t: tr });
 let voice;
 export const chat = createChat({
   ipc, t: tr,
-  context: () => { const p = get(project.point); return p.map ? { map: p.map, x: Number(p.x), y: Number(p.y) } : {}; },
+  context: () => {
+    const p = get(project.point);
+    return { ...(p.map ? { map: p.map, x: Number(p.x), y: Number(p.y) } : {}), view: get(sentContext) };
+  },
   voiceActive: () => voice?.active,
   onTurnEnd: () => {
     project.refresh();

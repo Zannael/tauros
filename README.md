@@ -401,6 +401,8 @@ function lives in one place:
 - **Agent panel** on the right in every view: provider and model (chosen only
   here), sign-in for providers that need it, the conversation, and dictation
   next to the message box. A reply that records changes links them to History.
+  Above the message box a chip shows what the agent will be told you are looking
+  at (see "What the agent sees" below); remove it with × for the next message.
 - **Status bar**: emulator state, frame and rewind count, running operations, last
   build and tests, and the notification list (errors stay until dismissed).
 - **Project**: build without booting (validation, snapshot, compile) with
@@ -463,6 +465,44 @@ npm --prefix crates/app/ui test
 
 They cover the emulator, chat, dictation and boot point controllers against
 mocked IPC, complete Italian translations, and WCAG AA contrast of both themes.
+
+#### What the agent sees (AGT-012)
+
+Every message is sent with two plain-text blocks before your text, the same for
+Claude, Codex and Antigravity, so you can write "change the destination of this
+warp" without naming the map and coordinates:
+
+```text
+[Tauros Workspace Context]
+selected_preview_map: MAP_ROUTE101 (5, 7)
+launch_target: MAP_ROUTE101 (5, 7)
+live_emulator: ok at MAP_ROUTE101 (5, 8)
+loaded_rom: 1a2b3c4d5e6f | disk_built_rom: 1a2b3c4d5e6f | rom_stale: false | new_build_pending: false
+[Tauros View Context]
+about: what the user sees in the Tauros window now; …
+view: maps
+status: current
+open_map: MAP_ROUTE101 (20x20, tilesets gTileset_General + gTileset_Petalburg)
+selected_tile: (5, 7) metatile 0x1D4 collision 0 (walkable) elevation 0 behavior MB_NON_ANIMATED_DOOR
+selected_event: warp #1 at (5, 7): elevation=0 destination_map=MAP_LITTLEROOT_TOWN destination_warp=2
+display: overlay none, events shown, grid off, zoom 2x
+change the destination of this warp
+```
+
+The workspace block (only with a project) carries the boot point, the launch
+target, the game's live map and position and the ROM state. The view block is
+what the active view declares: Maps the open map, the selected tile with its
+block data, the selected event (numbered within its kind, as `destination_warp`
+counts) or the events on the selected tile, overlays and zoom; Emulator the game,
+its state and speed (frame only when paused) and the open tools tab; History the
+selected change; Project the last build and test run started from the window;
+other views only their name. `status` is `current`, `stale` (another map is
+loading) or `unavailable` (no map, no game, no project) with the reason. Values are
+one line each, at most 600 characters and 24 items. The chip above the message box
+shows the summary and, on hover, the block; × leaves it out until what you look
+at changes, and the message shows what was sent with it. The block is a snapshot
+of the window: the agent still reads the project through its tools, and builds or
+tests the agent ran itself are not in the Project view's context.
 
 The panel on the right offers Claude, Codex with ChatGPT and Antigravity (Gemini) in the agent selector. Switching providers starts a new conversation. Claude uses the Agent SDK sidecar.
 Build it once with `npm --prefix sidecar/claude-agent-sdk ci && npm --prefix

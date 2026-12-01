@@ -3,7 +3,8 @@
   // for providers that need it, the streamed conversation and the composer with
   // dictation. The agent's context follows what is open.
   import Icon from './Icon.svelte';
-  import { chat, voice, project, navigate, toggleAgent } from '../lib/app.js';
+  import { chat, voice, project, navigate, toggleAgent, VIEWS, activeContext, sentContext, contextDismissed } from '../lib/app.js';
+  import { contextKey, preview } from '../lib/context.js';
   import { PROVIDERS, AUTH } from '../lib/chat.js';
   import { uiPrefs } from '../lib/prefs.js';
   import { t } from '../lib/i18n.js';
@@ -14,6 +15,8 @@
   let voiceTouched = $state(false);
 
   const authSpec = $derived(AUTH[$provider]);
+  const viewIcon = $derived(VIEWS.find((v) => v.id === $activeContext.view)?.icon || 'info');
+  const contextTitle = $derived($sentContext ? `${$t('Sent with your message, so you can say “this” or “here”:')}\n${preview($sentContext)}` : '');
   const voiceActive = $derived($phase !== 'idle');
   const locked = $derived($busy || $auth.busy || voiceActive);
   const projectName = $derived($path ? $path.split(/[\\/]/).filter(Boolean).pop() : '');
@@ -34,7 +37,7 @@
   const examples = ['Add a trainer with three Pokémon on Route 104.', 'Why does the build fail?', 'Boot the game at Petalburg City and take a screenshot.'];
 </script>
 
-<aside class="agent" aria-label={$t('Agent')}>
+<aside class="agent-panel" aria-label={$t('Agent')}>
   <header class="head">
     <div class="row">
       <label class="field grow"><span>{$t('Agent')}</span>
@@ -79,7 +82,7 @@
 
   <div class="log" bind:this={log} aria-live="polite">
     {#each $entries as entry (entry.id)}
-      {#if entry.kind === 'user'}<div class="msg user">{entry.text}</div>
+      {#if entry.kind === 'user'}<div class="msg user">{entry.text}{#if entry.context}<span class="sent-context">{$t('Seen: {context}', { context: entry.context })}</span>{/if}</div>
       {:else if entry.kind === 'agent'}<div class="msg agent" class:streaming={entry.streaming}>{entry.text}</div>
       {:else if entry.kind === 'error'}<div class="msg error" role="alert">{entry.text}</div>
       {:else if entry.kind === 'meta'}<div class="meta">{entry.text}</div>
@@ -110,6 +113,19 @@
   </div>
 
   <form class="composer" onsubmit={submit}>
+    <div class="context-row">
+      {#if $sentContext}
+        <span class="chip ctx" class:warn={$sentContext.status !== 'current'} title={contextTitle}>
+          <Icon name={viewIcon} size={13} /><span class="ellipsis">{$sentContext.summary}</span>
+          {#if $sentContext.status !== 'current'}<span class="small">({$t($sentContext.status)})</span>{/if}
+          <button type="button" class="ghost icon tiny" aria-label={$t("Don't send what you are looking at")}
+            title={$t("Don't send what you are looking at")} onclick={() => contextDismissed.set(contextKey($activeContext))}><Icon name="x" size={12} /></button>
+        </span>
+      {:else}
+        <button type="button" class="ghost small add-context" title={$t('The agent will not know what you are looking at')}
+          onclick={() => contextDismissed.set('')}><Icon name="plus" size={13} />{$t('Send what you are looking at')}</button>
+      {/if}
+    </div>
     <textarea bind:this={input} bind:value={$draft} onkeydown={onKey} rows="3"
       placeholder={$t('Ask the agent… (Enter sends, Shift+Enter new line)')} aria-label={$t('Message to the agent')}></textarea>
     {#if voiceTouched || voiceActive || $feedback.error}
@@ -136,7 +152,7 @@
 </aside>
 
 <style>
-  .agent { width: 380px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--border); }
+  .agent-panel { width: 380px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--border); }
   .head { padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-bottom: 1px solid var(--border); }
   .head select { width: 100%; }
   .tools { gap: 4px; }
@@ -167,7 +183,13 @@
   .examples { display: grid; gap: 4px; width: 100%; }
   .examples button { white-space: normal; text-align: left; justify-content: flex-start; height: auto; padding: 6px 8px; color: var(--accent-text); }
   .composer { border-top: 1px solid var(--border); padding: 10px 12px; display: grid; gap: 8px; }
+  .context-row { display: flex; min-width: 0; }
+  .chip.ctx { max-width: 100%; min-width: 0; padding-right: 2px; cursor: default; }
+  .chip.ctx .ellipsis { min-width: 0; }
+  .chip.ctx button.tiny { min-height: 18px; height: 18px; width: 18px; padding: 0; border-radius: 999px; }
+  .add-context { height: auto; padding: 2px 6px; color: var(--muted); }
+  .sent-context { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); }
   .composer textarea { width: 100%; min-height: 64px; max-height: 220px; }
   .voice { color: var(--muted); white-space: pre-wrap; }
-  @media (max-width: 1280px) { .agent { width: 340px; } }
+  @media (max-width: 1280px) { .agent-panel { width: 340px; } }
 </style>

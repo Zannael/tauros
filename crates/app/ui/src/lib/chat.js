@@ -1,6 +1,7 @@
 // Agent chat controller: provider and model choice, sign-in for providers that
 // sign in from Tauros, and streamed turns (text, tool calls, errors, completion).
 import { writable, get } from 'svelte/store';
+import { toIpc } from './context.js';
 
 export const PROVIDERS = [
   { id: 'claude', name: 'Claude' },
@@ -163,7 +164,8 @@ export function createChat({ ipc, t = (s) => s, context = () => ({}), onTurnEnd 
     async send(text) {
       text = text.trim();
       if (!text || !api.canSend()) return false;
-      append({ kind: 'user', text });
+      const { map = null, x = null, y = null, view = null } = context();
+      append({ kind: 'user', text, context: view?.summary || null });
       const gen = generation;
       let agent = null;
       const tools = new Map();
@@ -201,8 +203,7 @@ export function createChat({ ipc, t = (s) => s, context = () => ({}), onTurnEnd 
         }
       });
       busy.set(true);
-      const { map = null, x = null, y = null } = context();
-      ipc.invoke('chat_send', { text, selectedMap: map, selectedX: x, selectedY: y, onEvent: channel }).catch((err) => {
+      ipc.invoke('chat_send', { text, selectedMap: map, selectedX: x, selectedY: y, viewContext: toIpc(view), onEvent: channel }).catch((err) => {
         busy.set(false);
         if (authRequired(err)) append({ kind: 'meta', text: t('Sign in above, then send the message again.') });
         else append({ kind: 'error', text: `${err}` });

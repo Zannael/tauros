@@ -165,3 +165,17 @@ test('play boots the last build or builds at the selected tile', async () => {
   assert.equal(await maps.play(true), true);
   assert.deepEqual(calls.find(([c]) => c === 'build_and_play')[1], { map: 'MAP_A', x: 2, y: 1 });
 });
+
+test('reloading after a turn keeps the selected event, or the tile', async () => {
+  const { project, maps } = setup();
+  await project.refresh();
+  await maps.open('MAP_B');
+  await maps.selectEvent(2);
+  await maps.reload();
+  assert.equal(get(maps.selectedEvent), 2);
+  assert.deepEqual(get(maps.tile), { x: 1, y: 1 });
+  await maps.selectTile(0, 1);
+  await maps.reload();
+  assert.equal(get(maps.selectedEvent), null);
+  assert.deepEqual(get(maps.tile), { x: 0, y: 1 });
+});

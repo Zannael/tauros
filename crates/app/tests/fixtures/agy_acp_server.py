@@ -110,6 +110,9 @@ def run_turn(ident, session, text):
             assert "<tauros-instructions>" in text, "first turn lacks the Tauros instructions"
         else:
             assert "<tauros-instructions>" not in text, "instructions repeated"
+        # AGT-012: echoes what the window put before the message.
+        if text.rsplit("\n", 1)[-1] == "context?":
+            update(session, sessionUpdate="agent_message_chunk", content=dict(type="text", text=text.split("</tauros-instructions>")[-1]))
         text = text.rsplit("\n", 1)[-1]
         if text.startswith("edit:") or text.startswith("reject:"):
             root = text.split(":", 1)[1]

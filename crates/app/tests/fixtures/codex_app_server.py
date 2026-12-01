@@ -94,6 +94,9 @@ def run_turn(text, number):
             interrupted.wait(15)
         elif text == "model?":
             note("item/agentMessage/delta", delta=f"model {turn_model} ")
+        elif text.rsplit("\n", 1)[-1] == "context?":
+            # AGT-012: echoes what the window put before the message.
+            note("item/agentMessage/delta", delta=text)
         elif text == "continue":
             assert number == 2, "session continuity lost"
         elif text == "crash":

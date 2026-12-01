@@ -3,7 +3,8 @@
   // snapshots pending work and records a new commit matching the chosen point.
   import { onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import { history, chat, viewActions } from '../lib/app.js';
+  import { history, chat, viewActions, viewContext } from '../lib/app.js';
+  import { historyContext } from '../lib/context.js';
   import { t } from '../lib/i18n.js';
   const { entries, state: hs } = history;
   const { busy: agentBusy, project: path } = chat;
@@ -32,6 +33,8 @@
     ]);
   });
   onDestroy(() => { viewActions.set([]); clearTimeout(armTimer); });
+  $effect(() => { viewContext.set(historyContext({ entry: $path ? current : null, filter, label: $t('History') })); });
+  onDestroy(() => viewContext.update((c) => (c?.view === 'history' ? null : c)));
   let loaded = false;
   $effect(() => { if ($path && !loaded) { loaded = true; history.load(); } });
 

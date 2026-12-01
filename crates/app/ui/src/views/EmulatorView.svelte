@@ -8,7 +8,8 @@
   import MenuItem from '../components/MenuItem.svelte';
   import Screen from '../components/Screen.svelte';
   import Inspector from '../components/Inspector.svelte';
-  import { emu, project, chat, viewActions } from '../lib/app.js';
+  import { emu, project, chat, viewActions, viewContext } from '../lib/app.js';
+  import { emulatorContext } from '../lib/context.js';
   import { SPEED_ORDER, speedBadge } from '../lib/emu.js';
   import { pickFile, ACCEPT } from '../lib/files.js';
   import { emuLog } from '../lib/emulog.js';
@@ -59,6 +60,10 @@
     ]);
   });
   onDestroy(() => viewActions.set([]));
+
+  // The panel only says which tool is open when it is shown.
+  $effect(() => { viewContext.set(emulatorContext({ status: s, panel: showPanel ? panel : null, label: $t('Emulator') })); });
+  onDestroy(() => viewContext.update((c) => (c?.view === 'emulator' ? null : c)));
 
   async function loadLayers() { try { layers = await emu.layers(); } catch (err) { layers = { error: String(err), video: [], audio: [] }; } }
   async function toggleLayer(kind, item) {

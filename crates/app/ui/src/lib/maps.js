@@ -78,7 +78,18 @@ export function createMaps({ ipc, project, notify = () => {}, t = (s) => s }) {
         if (mine === request) loading.set(null);
       }
     },
-    reload() { const map = get(current)?.id; return map ? api.open(map) : Promise.resolve(false); },
+    // After the agent's turn the map is read again; the selection stays, so "this
+    // warp" still points at it (an event follows its index while its kind holds).
+    async reload() {
+      const before = get(current);
+      if (!before) return false;
+      const at = get(tile), index = get(selectedEvent);
+      const kind = index == null ? null : before.events[index]?.kind;
+      if (!(await api.open(before.id)) || get(current)?.id !== before.id) return false;
+      if (kind && get(current).events[index]?.kind === kind) await api.selectEvent(index);
+      else if (at) await api.selectTile(at.x, at.y);
+      return true;
+    },
 
     // On a bootable map the tile becomes the boot point; the check says whether
     // the player can stand there.
@@ -86,6 +97,9 @@ export function createMaps({ ipc, project, notify = () => {}, t = (s) => s }) {
       const map = get(current);
       if (!block(map, x, y)) return;
       tile.set({ x, y });
+      // An event elsewhere stops being the selection.
+      const event = map.events[get(selectedEvent)];
+      if (event && (event.position.x !== x || event.position.y !== y)) selectedEvent.set(null);
       tileCheck.set(null);
       if (map.refusal || project.refusal(map.id)) return;
       project.setPoint(map.id, x, y);
