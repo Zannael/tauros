@@ -12,6 +12,7 @@ import { createProject } from './project.js';
 import { createHistory } from './history.js';
 import { createMapgen } from './mapgen.js';
 import { createMaps } from './maps.js';
+import { createMapEditor } from './mapedit.js';
 import { createGame } from './game.js';
 import { createProjects, pointsStore } from './projects.js';
 import { defaultContext, contextKey } from './context.js';
@@ -74,6 +75,7 @@ export const projects = createProjects({ ipc, prefs: uiPrefs, setPref, notify, t
 export const history = createHistory({ ipc, t: tr, notify, isAgentBusy: () => get(chat.busy) });
 export const mapgen = createMapgen({ ipc });
 export const maps = createMaps({ ipc, project, notify, t: tr });
+export const mapEditor = createMapEditor({ ipc, maps, project, notify, t: tr, isAgentBusy: () => get(chat.busy), history });
 export const game = createGame({ ipc, emu, voiceActive: () => voice.active });
 export { ipc };
 

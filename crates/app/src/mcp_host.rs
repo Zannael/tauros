@@ -401,11 +401,23 @@ impl ProjectSession {
             })
     }
 
-    /// The operation gate for a short read. Reads take it for milliseconds, so one
-    /// waits briefly for another (the Maps view loads a map while it checks a tile);
-    /// a build, boot or write still makes it fail.
+    /// The operation gate for a short read. Reads take it for milliseconds to a few
+    /// seconds (a boot point check loads the project), so one waits briefly for
+    /// another (the Maps view loads a map while it checks a tile); a build or boot
+    /// still makes it fail.
     fn read_gate(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        self.wait_gate(std::time::Duration::from_secs(2))
+    }
+
+    /// The operation gate for a map edit from the view: it queues behind the reads
+    /// the same view started (a dropped event is checked as a boot point while it is
+    /// saved), up to the time of a full project load and a save.
+    fn edit_gate(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.wait_gate(std::time::Duration::from_secs(15))
+    }
+
+    fn wait_gate(&self, wait: std::time::Duration) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        let deadline = std::time::Instant::now() + wait;
         loop {
             match self.operation_gate.try_lock() {
                 Ok(guard) => return Ok(guard),
@@ -463,6 +475,66 @@ impl ProjectSession {
         let snapshot = self.connector.lock().map_err(|_| "connector lock poisoned")?.load().map_err(|e| e.to_string())?;
         let found = snapshot.maps.get(&MapId::from(map)).ok_or_else(|| format!("unknown map {map}"))?;
         crate::map_view::map_view(&self.dir, found)
+    }
+
+    /// `map` from the model: its own `map.json` when its folder is known, else the
+    /// connector's full load. Caller holds the operation gate.
+    fn model_map(&self, map: &str) -> Result<tauros_model::Map, String> {
+        let folder = self.map_folders.lock().unwrap().get(map).cloned();
+        if let Some(found) = folder.and_then(|f| crate::map_view::read_map(&self.dir, &f).ok()).filter(|m| m.id.0 == map) {
+            return Ok(found);
+        }
+        let snapshot = self.connector.lock().map_err(|_| "connector lock poisoned")?.load().map_err(|e| e.to_string())?;
+        snapshot.maps.get(&MapId::from(map)).cloned().ok_or_else(|| format!("unknown map {map}"))
+    }
+
+    /// Applies a change set through the connector, which validates, snapshots and
+    /// records it. Caller holds the operation gate.
+    fn write(&self, changes: &tauros_model::ChangeSet, map: String) -> Result<crate::map_edit::EditResult, String> {
+        let applied = self.connector.lock().map_err(|_| "connector lock poisoned")?.apply(changes).map_err(|e| match e {
+            tauros_model::ConnectorError::Rejected(violations) => violations
+                .iter()
+                .filter(|v| v.severity == tauros_model::Severity::Error)
+                .map(|v| v.message.clone())
+                .collect::<Vec<_>>()
+                .join("; "),
+            other => other.to_string(),
+        })?;
+        Ok(crate::map_edit::EditResult { summary: changes.summary.clone(), commit: applied.commit, touched: applied.touched, map })
+    }
+
+    /// One edit of `map` from the Maps view (APP-009), recorded as a manual change.
+    pub fn edit_map(&self, map: &str, edit: &crate::map_edit::MapEdit) -> Result<crate::map_edit::EditResult, String> {
+        let _operation = self.edit_gate()?;
+        let model = self.model_map(map)?;
+        let changes = crate::map_edit::change_set(&model, edit)?;
+        self.write(&changes, map.to_owned())
+    }
+
+    /// Creates a map (and its layout unless it reuses one), recorded as a manual change.
+    pub fn create_map(&self, new: &crate::map_edit::NewMap) -> Result<crate::map_edit::EditResult, String> {
+        let _operation = self.edit_gate()?;
+        let changes = crate::map_edit::create_map_set(new)?;
+        let Some(tauros_model::Change::UpsertMap { map }) = changes.changes.last() else { unreachable!("a map is always created") };
+        let (id, folder) = (map.id.0.clone(), map.name.clone());
+        let result = self.write(&changes, id.clone())?;
+        self.map_folders.lock().unwrap().insert(id, folder);
+        Ok(result)
+    }
+
+    /// The metatiles `map`'s tilesets define, for the paint palette.
+    pub fn metatile_sheet(&self, map: &str) -> Result<crate::map_edit::MetatileSheet, String> {
+        let _operation = self.read_gate()?;
+        let model = self.model_map(map)?;
+        let rules = tauros_connector_gen3::preflight::MapRules::read(&self.dir).map_err(|e| e.0)?;
+        let layout = rules.layout_path(&model).ok_or_else(|| format!("the layout of {map} is not in layouts.json"))?;
+        crate::map_edit::metatile_sheet(&self.dir, layout)
+    }
+
+    /// Groups, layouts and tilesets for the New map form.
+    pub fn map_options(&self) -> Result<crate::map_edit::MapOptions, String> {
+        let _operation = self.read_gate()?;
+        crate::map_edit::map_options(&self.dir)
     }
 
     /// Whether the player can start at (`x`, `y`) of `map`, and the nearest walkable

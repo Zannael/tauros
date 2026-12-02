@@ -70,6 +70,21 @@ pub fn simulate(snapshot: &ProjectSnapshot, changes: &ChangeSet) -> Result<Proje
                     }
                 }
             }
+            Change::SetBlocks { layout, blocks } => {
+                if blocks.is_empty() {
+                    found.push(Violation::error(i, "blocks.empty", format!("{layout}: no blocks to set")));
+                }
+                // Layout sizes are known only through the maps that use them.
+                let size = work.maps.values().find_map(|m| match &m.geometry {
+                    MapGeometry::Grid { layout: l, width, height } if l == layout => Some((*width, *height)),
+                    _ => None,
+                });
+                if let Some((w, h)) = size {
+                    if let Some(b) = blocks.iter().find(|b| b.x >= w || b.y >= h) {
+                        found.push(Violation::error(i, "blocks.bounds", format!("{layout}: block ({}, {}) is outside {w}x{h}", b.x, b.y)));
+                    }
+                }
+            }
             Change::AddEvent { map, event } => {
                 found.extend(check_event(&work, event, i, Some(map)));
                 match work.maps.get_mut(map) {

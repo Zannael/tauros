@@ -415,7 +415,7 @@ function lives in one place:
   panel holds quick slots, the game state viewers, video layers and audio
   channels, the mGBA log (warnings and errors by default) and ROM details. The
   emulator always starts at normal speed.
-- **Maps** (read-only, APP-001): the project's maps grouped as in
+- **Maps** (APP-001 viewer, APP-009 editor): the project's maps grouped as in
   `map_groups.json`, searchable, each drawn from its layout and tilesets as the game
   draws it (2×2 tiles on two layers, flips, 16-colour palettes; no tileset
   animation or day/night tint). Overlays for collision (solid, deep water) and
@@ -429,7 +429,27 @@ function lives in one place:
   Map tab lists header fields and connections. While the game runs on the shown
   map its player is marked; **Follow the game** opens the game's map when it
   changes. Maps the build cannot boot (EMU-006) are shown but never become the
-  boot point. Nothing is written to the project; editing is APP-009.
+  boot point. Three tools in the header: **Inspect** (the above), **Paint** and
+  **Events**. Paint opens a palette of every metatile the map's tilesets define
+  (primary, then secondary from 0x200) and a brush that writes the metatile,
+  collision and elevation, or only some of them; dragging paints (fast drags fill
+  the tiles in between), Shift+drag fills a rectangle, right-click or Alt+click
+  copies a block into the brush. Painted blocks show at once and are saved half a
+  second after the stroke as one change. Events adds an NPC, warp, trigger or
+  sign at the chosen tile with Porymap's defaults, moves events by drag and drop
+  (the marker follows the pointer and lands at once; saves queue in the
+  background and a refused one puts the map back as saved), and
+  edits the selected event's position and fields in a form (Apply, Revert,
+  two-click Remove). The ⋯ menu resizes the layout (top-left corner kept, new
+  blocks filled with the brush metatile) and creates a map (name, group, a new
+  layout with its size and tilesets, or an existing layout; the id is `MAP_` plus
+  the name in capitals, e.g. `TaurosMeadow` → `MAP_TAUROS_MEADOW`). Every edit is
+  validated by the connector, snapshotted and recorded in History as a manual
+  change; refused edits write nothing and say why. Undo (Ctrl+Z) restores the
+  project to before this view's last edit while nothing else changed since.
+  Editing is disabled while the agent works or a build or boot runs; Preview and
+  Build & play save pending strokes first. Files stay Porymap-compatible, but do
+  not edit a project in Porymap and Tauros at the same time.
 - **History**: every recorded change with filters (manual, agent, snapshots and
   restores, outside Tauros), details and a two-click non-destructive restore.
 - **Settings**: theme (system, light, dark), interface language (English,

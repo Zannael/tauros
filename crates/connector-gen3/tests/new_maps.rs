@@ -220,6 +220,60 @@ fn a_resized_layout_keeps_its_top_left_corner() {
     assert_eq!(fs::metadata(&path).unwrap().len(), 30 * 20 * 2);
 }
 
+fn block(x: u16, y: u16, metatile: u16, collision: u8, elevation: u8) -> BlockEdit {
+    BlockEdit { x, y, metatile, collision, elevation }
+}
+
+fn paint(blocks: Vec<BlockEdit>) -> ChangeSet {
+    ChangeSet::new("Paint Route 101", Provenance::Human).with(Change::SetBlocks { layout: LayoutId::from("LAYOUT_ROUTE101"), blocks })
+}
+
+#[test]
+fn painted_blocks_change_only_their_words() {
+    let Some(engine) = common::engine() else { return };
+    let dir = common::fixture(&engine, "g3-paint", &PATHS);
+    let mut c = Gen3Connector::open(dir.path(), None).unwrap();
+    let path = dir.path().join("data/layouts/Route101/map.bin");
+    let original = words(&path);
+    // A primary metatile, a secondary one (Petalburg starts at 0x200) and a later
+    // edit of the same block that wins.
+    let applied = c.apply(&paint(vec![block(0, 0, 0x001, 0, 3), block(19, 19, 0x200, 1, 0), block(5, 7, 0x00D, 1, 3), block(5, 7, 0x00E, 0, 4)])).unwrap();
+    assert_eq!(applied.touched, ["data/layouts/Route101/map.bin"]);
+    let painted = words(&path);
+    for (i, (before, after)) in original.iter().zip(&painted).enumerate() {
+        let want = match (i % 20, i / 20) {
+            (0, 0) => 0x3001,
+            (19, 19) => 0x0600,
+            (5, 7) => 0x400E,
+            _ => *before,
+        };
+        assert_eq!(*after, want, "block ({}, {})", i % 20, i / 20);
+    }
+    assert!(git(dir.path(), &["log", "-1", "--format=%B"]).contains("Paint Route 101"));
+    // The same blocks again change nothing and record nothing.
+    let head = git(dir.path(), &["rev-parse", "HEAD"]);
+    assert_eq!(c.apply(&paint(vec![block(0, 0, 0x001, 0, 3)])).unwrap().commit, None);
+    assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head);
+    // Refused without writing anything.
+    rejected(&mut c, paint(vec![block(20, 0, 1, 0, 3)]), "blocks.bounds");
+    rejected(&mut c, paint(vec![block(0, 0, 1, 4, 3)]), "blocks.attributes");
+    rejected(&mut c, paint(vec![block(0, 0, 0x3FF, 0, 3)]), "blocks.metatile");
+    rejected(&mut c, paint(vec![]), "blocks.empty");
+    rejected(
+        &mut c,
+        ChangeSet::new("x", Provenance::Human).with(Change::SetBlocks { layout: LayoutId::from("LAYOUT_NOPE"), blocks: vec![block(0, 0, 1, 0, 3)] }),
+        "layout.exists",
+    );
+    // After a resize in the same set the new blocks can be painted.
+    c.apply(
+        &ChangeSet::new("grow and paint", Provenance::Human)
+            .with(Change::ResizeLayout { layout: LayoutId::from("LAYOUT_ROUTE101"), width: 21, height: 20, properties: Extensions::new() })
+            .with(Change::SetBlocks { layout: LayoutId::from("LAYOUT_ROUTE101"), blocks: vec![block(20, 19, 0x001, 0, 3)] }),
+    )
+    .unwrap();
+    assert_eq!(words(&path)[19 * 21 + 20], 0x3001);
+}
+
 #[test]
 fn a_map_sharing_a_layout_follows_its_resize() {
     let Some(engine) = common::engine() else { return };

@@ -31,12 +31,26 @@ pub enum Change {
         #[serde(default)]
         properties: Extensions,
     },
+    /// Sets blocks of a layout's terrain grid; every map on the layout shows them.
+    /// Blocks not listed keep their value; a later edit of the same block wins.
+    SetBlocks { layout: LayoutId, blocks: Vec<BlockEdit> },
     AddEvent { map: MapId, event: Event },
     RemoveEvent { map: MapId, kind: EventKind, index: usize },
     UpsertScene { scene: Scene },
     RemoveScene { label: ScriptLabel },
     /// Reserve a new flag; the connector chooses a free numeric value.
     AllocateFlag { id: FlagId },
+}
+
+/// One block of a terrain grid: its metatile and the movement attributes stored
+/// with it (Gen 3: collision 0-3 and elevation 0-15, as in `map.bin`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockEdit {
+    pub x: u16,
+    pub y: u16,
+    pub metatile: u16,
+    pub collision: u8,
+    pub elevation: u8,
 }
 
 /// A unit of work: applied atomically and recorded as one commit with its label.

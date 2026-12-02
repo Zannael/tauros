@@ -17,6 +17,7 @@ pub mod voice;
 pub mod claude_dictation;
 pub mod mapgen;
 pub mod map_view;
+pub mod map_edit;
 pub mod view_context;
 
 pub mod shutdown;

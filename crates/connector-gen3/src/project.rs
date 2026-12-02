@@ -406,6 +406,7 @@ impl Gen3Connector {
                     }
                 }
                 Change::RemoveEvent { .. } => {}
+                Change::SetBlocks { layout, blocks } => found.extend(self.check_blocks(&pending, &layout.0, blocks, i)),
                 Change::UpsertScene { scene } => {
                     found.extend(check_scene(self, state, scene, i, &new_scenes));
                     if !state.scenes.contains_key(&scene.label) {
@@ -466,6 +467,36 @@ impl Gen3Connector {
         found
     }
 
+    /// Blocks inside the layout, on metatiles its tilesets define, with attributes
+    /// that fit the block word.
+    fn check_blocks(&self, pending: &Pending, id: &str, blocks: &[tauros_model::BlockEdit], i: Option<usize>) -> Vec<Violation> {
+        let Some(&(width, height)) = pending.layout_sizes.get(id) else {
+            return vec![Violation::error(i, "layout.exists", format!("no layout {id}"))];
+        };
+        let mut found = Vec::new();
+        if let Some(b) = blocks.iter().find(|b| b.x >= width || b.y >= height) {
+            found.push(Violation::error(i, "blocks.bounds", format!("{id}: block ({}, {}) is outside {width}x{height}", b.x, b.y)));
+        }
+        if let Some(b) = blocks.iter().find(|b| b.collision > 3 || b.elevation > 15 || b.metatile > 0x3FF) {
+            found.push(Violation::error(i, "blocks.attributes", format!(
+                "{id}: block ({}, {}) has metatile {:#x}, collision {}, elevation {}; the limits are 0x3ff, 3 and 15",
+                b.x, b.y, b.metatile, b.collision, b.elevation)));
+        }
+        if let Some(layout) = pending.layouts.get(id) {
+            let mut problems = Vec::new();
+            let pair = crate::render::TilesetPair::load(&self.root, layout, &mut problems);
+            let mut undefined: Vec<u16> = blocks.iter().map(|b| b.metatile).filter(|m| pair.metatile(*m).is_none()).collect();
+            undefined.sort_unstable();
+            undefined.dedup();
+            if !undefined.is_empty() {
+                let list: Vec<String> = undefined.iter().take(8).map(|m| format!("{m:#05x}")).collect();
+                found.push(Violation::error(i, "blocks.metatile", format!(
+                    "{id}: metatiles {} are not defined by {} + {}", list.join(", "), layout.primary_tileset, layout.secondary_tileset)));
+            }
+        }
+        found
+    }
+
     /// Computes every file edit for `changes`, in memory.
     fn plan(&self, state: &State, changes: &ChangeSet) -> Result<BTreeMap<String, Option<Vec<u8>>>, ConnectorError> {
         let mut work = state.clone();
@@ -513,6 +544,28 @@ impl Gen3Connector {
                                 (*w, *h) = (*width, *height);
                             }
                         }
+                    }
+                }
+                Change::SetBlocks { layout, blocks } => {
+                    let spec = work.layouts.get(&layout.0).cloned().ok_or_else(|| ConnectorError::NotFound(layout.to_string()))?;
+                    let rel = spec.blockdata_filepath.clone();
+                    let bytes = match new_files.get(&rel) {
+                        Some(Some(bytes)) => bytes.clone(),
+                        _ => fs::read(self.root.join(&rel)).map_err(|e| io_err(&rel, e))?,
+                    };
+                    let mut words = Blockdata::parse(&bytes).map_err(|e| format_err(&rel, None, e.0))?.0;
+                    let width = usize::from(spec.width);
+                    // Words after width x height (padding some files carry) stay as they are.
+                    if words.len() < width * usize::from(spec.height) {
+                        return Err(format_err(&rel, None, format!("{} blocks, expected {}x{}", words.len(), spec.width, spec.height)));
+                    }
+                    for b in blocks {
+                        words[usize::from(b.y) * width + usize::from(b.x)] =
+                            Block { metatile: b.metatile, collision: b.collision, elevation: b.elevation }.pack();
+                    }
+                    let after = maps::write_words(&words);
+                    if after != bytes || new_files.contains_key(&rel) {
+                        new_files.insert(rel, Some(after));
                     }
                 }
                 Change::AddEvent { map, event } => {

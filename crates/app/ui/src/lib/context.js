@@ -41,7 +41,7 @@ export function describeEvent(event, number) {
 
 // Maps view: the open map, the selected tile with its block data, the selected
 // event with its number within its kind and fields, overlays and zoom.
-export function mapsContext({ map, loading = null, error = null, tile = null, block = null, eventIndex = null, settings, refusal = null, label = 'Maps' }) {
+export function mapsContext({ map, loading = null, error = null, tile = null, block = null, eventIndex = null, settings, refusal = null, label = 'Maps', editing = null }) {
   if (!map) {
     const reason = loading ? `loading ${loading}` : error ? `could not open ${error.map}: ${error.message}` : 'no map open';
     return { view: 'maps', status: loading ? 'stale' : 'unavailable', reason, items: [], summary: `${label} · ${loading || '—'}` };
@@ -66,6 +66,15 @@ export function mapsContext({ map, loading = null, error = null, tile = null, bl
   if (tile && block && !event) {
     const here = map.events.map((e, i) => [e, i]).filter(([e]) => e.position.x === tile.x && e.position.y === tile.y);
     if (here.length) items.push(item('events_on_selected_tile', here.map(([e, i]) => `${e.kind} #${kindIndex(map.events, i)}`).join(', ')));
+  }
+  // The map tool (APP-009); the brush only while painting.
+  if (editing?.tool === 'paint') {
+    const b = editing.brush, parts = [];
+    if (b.paintMetatile) parts.push(`metatile ${hex(b.metatile)}`);
+    if (b.paintAttributes) parts.push(`collision ${b.collision}, elevation ${b.elevation}`);
+    items.push(item('tool', `paint (${parts.join(', ') || 'nothing'})`));
+  } else if (editing?.tool === 'events') {
+    items.push(item('tool', 'events (drag to move, form to edit)'));
   }
   items.push(item('display', `overlay ${settings.overlay}, events ${settings.events ? 'shown' : 'hidden'}, grid ${settings.grid ? 'on' : 'off'}, zoom ${settings.zoom}x${settings.follow ? ', following the game' : ''}`));
   const stale = loading && loading !== map.id;

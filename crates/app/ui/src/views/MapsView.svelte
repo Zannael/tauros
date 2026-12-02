@@ -8,7 +8,11 @@
   import Icon from '../components/Icon.svelte';
   import Popover from '../components/Popover.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import { maps, project, emu, chat, viewActions, viewContext, miniGame } from '../lib/app.js';
+  import MetatilePalette from '../components/MetatilePalette.svelte';
+  import EventForm from '../components/EventForm.svelte';
+  import MapDialog from '../components/MapDialog.svelte';
+  import { maps, project, emu, chat, viewActions, viewContext, miniGame, mapEditor as editor } from '../lib/app.js';
+  import { EVENT_KINDS } from '../lib/mapedit.js';
   import { mapsContext } from '../lib/context.js';
   import { TILE, ZOOMS, tileClass, eventLabel, kindIndex } from '../lib/maps.js';
   import { t } from '../lib/i18n.js';
@@ -16,6 +20,10 @@
   const { info, live, operation } = project;
   const { busy: agentBusy } = chat;
   const { status } = emu;
+  const { tool, brush, sheet, pending, saving, lastEdit } = editor;
+  const TOOL_LABELS = { select: 'Inspect', paint: 'Paint', events: 'Events' };
+  let dialog = $state(null);   // 'resize' | 'new'
+  let drag = $state(null);     // event being dragged: { index, x, y }
 
   const DIRECTIONS = { up: 'North', down: 'South', left: 'West', right: 'East', dive: 'Dive', emerge: 'Emerge' };
   const KINDS = { npc: ['N', 'NPC'], warp: ['W', 'Warp'], trigger: ['T', 'Trigger'], background: ['S', 'Sign or hidden item'] };
@@ -27,7 +35,7 @@
   // the header toggles override that choice.
   let width = $state(1400);
   let chosenList = $state(null), chosenSide = $state(null);
-  const showSide = $derived(chosenSide ?? width >= 700);
+  const showSide = $derived(chosenSide ?? (width >= 700 || $tool !== 'select'));
   const showList = $derived(chosenList ?? width >= 1100);
 
   const m = $derived($current);
@@ -39,6 +47,8 @@
   const picked = $derived($tile && m ? maps.block($tile.x, $tile.y) : null);
   const event = $derived(m && $selectedEvent != null ? m.events[$selectedEvent] : null);
   const canPlay = $derived(!!m && !!$tile && !refusal && !$operation && !$agentBusy);
+  const editable = $derived(!!m && !$operation && !$agentBusy);
+  const sheetIndex = $derived(new Map(($sheet?.ids || []).map((id, i) => [id, i])));
 
   // Groups of map_groups.json, in name order; maps outside every group last.
   const groups = $derived.by(() => {
@@ -59,15 +69,55 @@
   const describe = (b) => `(${b.x}, ${b.y}) · ${$t('metatile')} ${hex(b.metatile)} · ${kindText(b.kind)} · ${$t('elevation')} ${b.elevation}`
     + (b.behaviorName ? ` · ${b.behaviorName}` : b.behavior != null ? ` · ${hex(b.behavior, 2)}` : '');
   const value = (v) => (v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
-  const fields = (e) => Object.entries(e).filter(([k]) => !['kind', 'position', 'extensions'].includes(k))
-    .concat(Object.entries(e.extensions || {}));
 
   async function play(withBuild) {
+    await editor.flush();
     if (await maps.play(withBuild)) miniGame.set(true);
+  }
+
+  // A painted block drawn from the palette sheet until the map is read again.
+  function paintStyle(b) {
+    const i = $sheet ? sheetIndex.get(b.metatile) : undefined;
+    if (i == null) return '';
+    const cols = $sheet.columns, rows = Math.ceil($sheet.ids.length / cols);
+    return `background-image:url(${$sheet.image});background-size:${cols * px}px ${rows * px}px;background-position:-${(i % cols) * px}px -${Math.floor(i / cols) * px}px`;
+  }
+
+  // Mouse on the map: paint strokes and the picker, event drags, tile choice.
+  function down(e) {
+    const p = at(e);
+    if (!p || $tool !== 'paint') return;
+    e.preventDefault();
+    if (e.button === 2 || e.altKey) editor.pick(p.x, p.y);
+    else if (e.button === 0 && editable) editor.strokeStart(p.x, p.y, e.shiftKey);
+  }
+  function move(e) {
+    hover = at(e);
+    if (!hover) return;
+    if ($tool === 'paint' && e.buttons & 1) editor.strokeMove(hover.x, hover.y);
+    if (drag) drag = { ...drag, x: hover.x, y: hover.y };
+  }
+  function up(e) {
+    if ($tool === 'paint') editor.strokeEnd();
+    if (!drag) return;
+    const d = drag, p = at(e);
+    drag = null;
+    if (p) editor.moveEvent(d.index, p.x, p.y);
+  }
+  function leave() { hover = null; editor.strokeEnd(); drag = null; }
+  function click(e) {
+    if ($tool === 'paint') return;
+    const p = at(e);
+    if (p) { maps.selectTile(p.x, p.y); panel = $tool === 'events' ? 'events' : 'tile'; }
   }
 
   $effect(() => {
     viewActions.set([
+      { id: 'tool', snippet: toolControl, commands: Object.entries(TOOL_LABELS).map(([id, label]) => ({ id: `map-tool-${id}`, icon: 'map',
+        label: $t('Map tool: {tool}', { tool: $t(label) }), run: () => editor.setTool(id) })) },
+      { id: 'undo', icon: 'reset', iconOnly: true, label: $t('Undo the last map edit'), hint: 'Ctrl+Z',
+        title: $lastEdit ? $t('Undo: {summary} (Ctrl+Z)', { summary: $lastEdit.summary }) : $t('Undo the last map edit'),
+        disabled: !$lastEdit || $saving || !editable, run: editor.undo },
       { id: 'zoom', snippet: zoomControl, commands: ZOOMS.map((z) => ({ id: `map-zoom-${z}`, icon: 'zoom', label: $t('Map zoom: {zoom}×', { zoom: z }), run: () => maps.setSetting('zoom', z) })) },
       { id: 'overlays', snippet: overlayControl, commands: [
         { id: 'map-collision', icon: 'layers', label: $t('Show collision'), run: () => maps.setSetting('overlay', s.overlay === 'collision' ? 'none' : 'collision') },
@@ -85,14 +135,27 @@
         disabled: !canPlay || !$info?.built, run: () => play(false) },
       { id: 'build-play', primary: true, icon: 'hammer', label: $t('Build & play here'), busy: $operation === 'build_and_play',
         title: $t('Build the project and boot it at the selected tile'), disabled: !canPlay, run: () => play(true) },
+      { id: 'resize', overflow: true, icon: 'zoom', label: $t('Resize the map…'), disabled: !editable, run: () => (dialog = 'resize') },
+      { id: 'new-map', overflow: true, icon: 'plus', label: $t('New map…'), disabled: !$info || !!$operation || $agentBusy, run: () => (dialog = 'new') },
     ]);
   });
-  onDestroy(() => viewActions.set([]));
+  onDestroy(() => { viewActions.set([]); editor.flush(); });
+
+  // The palette follows the open map's layout; the Paint tab opens with the brush.
+  $effect(() => { if ($tool === 'paint' && m) untrack(() => editor.loadSheet()); });
+  $effect(() => { const now = $tool; untrack(() => { if (now === 'paint') panel = 'paint'; else if (panel === 'paint') panel = 'tile'; }); });
+
+  function onKey(e) {
+    const field = e.target?.matches?.('input, textarea, select');
+    if (field || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+    e.preventDefault();
+    if ($lastEdit && !$saving) editor.undo();
+  }
 
   // What the agent is told the user is looking at (AGT-012).
   $effect(() => {
     viewContext.set(mapsContext({ map: m, loading: $loading, error: $error, tile: $tile, block: picked,
-      eventIndex: $selectedEvent, settings: s, refusal, label: $t('Maps') }));
+      eventIndex: $selectedEvent, settings: s, refusal, label: $t('Maps'), editing: { tool: $tool, brush: $brush } }));
   });
   onDestroy(() => viewContext.update((c) => (c?.view === 'maps' ? null : c)));
 
@@ -147,6 +210,15 @@
   }
 </script>
 
+{#snippet toolControl()}
+  <div class="segmented" role="group" aria-label={$t('Map tool')}>
+    {#each Object.entries(TOOL_LABELS) as [id, label]}
+      <button type="button" aria-pressed={String($tool === id)} onclick={() => editor.setTool(id)}
+        title={id === 'paint' ? $t('Paint blocks from the tilesets') : id === 'events' ? $t('Add, move and edit events') : $t('Read tiles and choose the boot point')}>{$t(label)}</button>
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet zoomControl()}
   <Popover icon="zoom" label="" title={$t('Map zoom: {zoom}×', { zoom: s.zoom })}>
     {#snippet children({ close })}
@@ -167,6 +239,8 @@
   </Popover>
 {/snippet}
 
+<svelte:window onkeydown={onKey} />
+{#if dialog}<MapDialog {editor} kind={dialog} map={m} onclose={() => (dialog = null)} />{/if}
 {#if !$info}
   <div class="empty"><Icon name="map" size={28} />{$t('Open a game project to view its maps.')}</div>
 {:else}
@@ -202,7 +276,8 @@
         {#if m.problems.length}<span class="chip err" title={m.problems.join('\n')}>{$t('{n} drawing problems', { n: m.problems.length })}</span>{/if}
       {/if}
       <span class="grow"></span>
-      {#if $loading}<span class="spin"></span><span class="muted">{$t('Loading {map}…', { map: $loading })}</span>{/if}
+      {#if $saving}<span class="spin"></span><span class="muted">{$t('Saving…')}</span>
+      {:else if $loading}<span class="spin"></span><span class="muted">{$t('Loading {map}…', { map: $loading })}</span>{/if}
     </div>
     {#if $error}
       <p class="small error-text err-line">{$t('Could not open {map}: {cause}', { map: $error.map, cause: $error.message })}
@@ -211,22 +286,31 @@
     <div class="scroll canvas">
       {#if m}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-        <div class="mapbox" style:width="{m.width * px}px" style:height="{m.height * px}px"
-          onmousemove={(e) => (hover = at(e))} onmouseleave={() => (hover = null)}
-          onclick={(e) => { const p = at(e); if (p) { maps.selectTile(p.x, p.y); panel = 'tile'; } }}>
+        <div class="mapbox tool-{$tool}" style:width="{m.width * px}px" style:height="{m.height * px}px"
+          onmousedown={down} onmousemove={move} onmouseup={up} onmouseleave={leave} onclick={click}
+          oncontextmenu={(e) => { if ($tool === 'paint') e.preventDefault(); }}>
           <img src={m.image} alt={$t('{map} as drawn from its tilesets', { map: m.id })} width={m.width * px} height={m.height * px} draggable="false" />
           {#if s.overlay !== 'none'}<canvas class="overlay" bind:this={overlayCanvas} width={m.width} height={m.height}></canvas>{/if}
+          {#if $pending.map === m.id}
+            {#each [...$pending.cells.values()] as b (`${b.x},${b.y}`)}
+              <div class="painted" style={paintStyle(b)} style:left="{b.x * px}px" style:top="{b.y * px}px" style:width="{px}px" style:height="{px}px"></div>
+            {/each}
+          {/if}
           {#if s.grid}<div class="grid" style:background-size="{px}px {px}px"></div>{/if}
           {#if s.events}
             {#each m.events as e, i (i)}
-              <button type="button" class="event {e.kind}" class:selected={$selectedEvent === i}
-                style:left="{e.position.x * px}px" style:top="{e.position.y * px}px" style:width="{px}px" style:height="{px}px"
+              <button type="button" class="event {e.kind}" class:selected={$selectedEvent === i} class:dragging={drag?.index === i}
+                style:left="{(drag?.index === i ? drag.x : e.position.x) * px}px" style:top="{(drag?.index === i ? drag.y : e.position.y) * px}px" style:width="{px}px" style:height="{px}px"
                 title="{$t(KINDS[e.kind][1])}: {eventLabel(e, kindIndex(m.events, i))}{e.kind === 'warp' ? ` (${$t('double-click to open')})` : ''}"
                 aria-label="{$t(KINDS[e.kind][1])}: {eventLabel(e, kindIndex(m.events, i))}"
+                onmousedown={(ev) => { if ($tool === 'events' && ev.button === 0 && editable) { ev.preventDefault(); drag = { index: i, x: e.position.x, y: e.position.y }; } }}
                 onclick={(ev) => { ev.stopPropagation(); maps.selectEvent(i); panel = 'events'; }}
                 ondblclick={(ev) => { ev.stopPropagation(); maps.followWarp(e); }}>{#if s.zoom > 1}{KINDS[e.kind][0]}{/if}</button>
             {/each}
           {/if}
+          {#if drag && m.events[drag.index]}
+            <div class="box origin" style:left="{m.events[drag.index].position.x * px}px" style:top="{m.events[drag.index].position.y * px}px"
+              style:width="{px}px" style:height="{px}px"></div>{/if}
           {#if hover}<div class="box hover" style:left="{hover.x * px}px" style:top="{hover.y * px}px" style:width="{px}px" style:height="{px}px"></div>{/if}
           {#if $tile}<div class="box picked" style:left="{$tile.x * px}px" style:top="{$tile.y * px}px" style:width="{px}px" style:height="{px}px"></div>{/if}
           {#if liveTile}<div class="player" use:reveal={s.follow ? `${m.id}:${liveTile.x},${liveTile.y}` : false} title={$t('The game is here ({x}, {y})', liveTile)}
@@ -242,12 +326,14 @@
   {#if showSide}
   <aside class="side card" aria-label={$t('Details')}>
     <div class="tabs" role="tablist">
-      {#each [['tile', 'Tile'], ['events', 'Events'], ['map', 'Map']] as [id, label]}
+      {#each [...($tool === 'paint' ? [['paint', 'Paint']] : []), ['tile', 'Tile'], ['events', 'Events'], ['map', 'Map']] as [id, label]}
         <button type="button" role="tab" aria-selected={panel === id} onclick={() => (panel = id)}>{$t(label)}</button>
       {/each}
     </div>
     <div class="side-body scroll">
       {#if !m}<div class="empty">{$t('No map open')}</div>
+      {:else if panel === 'paint'}
+        <MetatilePalette {editor} />
       {:else if panel === 'tile'}
         {#if picked}
           <dl class="props">
@@ -274,12 +360,18 @@
           <div class="row event-head"><span class="badge-kind {event.kind}">{KINDS[event.kind][0]}</span>
             <strong class="grow ellipsis">{$t(KINDS[event.kind][1])} #{kindIndex(m.events, $selectedEvent)}</strong>
             {#if event.kind === 'warp'}<button type="button" onclick={() => maps.followWarp(event)}>{$t('Open destination')}</button>{/if}</div>
-          <dl class="props">
-            <dt>{$t('Position')}</dt><dd class="mono">({event.position.x}, {event.position.y}){event.position.elevation != null ? ` · ${$t('elevation')} ${event.position.elevation}` : ''}</dd>
-            {#each fields(event) as [k, v] (k)}<dt>{k}</dt><dd class="mono">{value(v)}</dd>{/each}
-          </dl>
+          <EventForm {editor} {event} index={$selectedEvent} maps={$info?.maps || []} disabled={!editable} />
           <hr />
         {/if}
+        {#if $tile}
+          <div class="row add">
+            <span class="small muted">{$t('Add at ({x}, {y}):', $tile)}</span>
+            {#each EVENT_KINDS as k}
+              <button type="button" class="small" disabled={!editable} title={$t('Add a {kind} here', { kind: $t(KINDS[k][1]) })}
+                onclick={() => editor.addEvent(k, $tile.x, $tile.y)}><span class="badge-kind {k}">{KINDS[k][0]}</span></button>
+            {/each}
+          </div>
+        {:else}<p class="small muted">{$t('Choose a tile to add an event there.')}</p>{/if}
         <ul class="events">
           {#each m.events as e, i (i)}
             <li><button type="button" class="ghost row-item" aria-current={$selectedEvent === i ? 'true' : undefined} onclick={() => maps.selectEvent(i)}>
@@ -333,7 +425,17 @@
   .bar .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .err-line { margin: 6px 10px; display: flex; gap: 8px; align-items: center; }
   .canvas { flex: 1; background: var(--game-bg); padding: 12px; }
-  .mapbox { position: relative; cursor: crosshair; margin: auto; }
+  .mapbox { position: relative; cursor: crosshair; margin: auto; user-select: none; }
+  .mapbox.tool-paint .event { pointer-events: none; opacity: .45; }
+  .mapbox.tool-events .event { cursor: grab; }
+  .painted { position: absolute; pointer-events: none; image-rendering: pixelated; box-sizing: border-box; outline: 1px dashed rgba(255, 216, 74, .9); outline-offset: -1px; }
+  .box.origin { border: 2px dashed rgba(255, 255, 255, .7); }
+  .mapbox.tool-events .event.dragging { cursor: grabbing; opacity: 1; z-index: 2; box-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+  .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+  .segmented button { border: 0; border-radius: 0; min-height: 30px; padding: 0 10px; }
+  .segmented button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .add { gap: 4px; flex-wrap: wrap; align-items: center; }
+  .add button { padding: 0 6px; min-height: 26px; }
   .mapbox img, .overlay, .grid { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
   .overlay { pointer-events: none; }
   .grid { pointer-events: none; background-image: linear-gradient(to right, rgba(255,255,255,.22) 1px, transparent 1px),

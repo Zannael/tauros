@@ -20,7 +20,7 @@ pub mod memory;
 pub mod provenance;
 pub mod validate;
 
-pub use change::{Change, ChangeSet, Severity, Violation};
+pub use change::{BlockEdit, Change, ChangeSet, Severity, Violation};
 pub use connector::{
     Applied, BuildOutput, Connector, ConnectorError, Diagnostic, TestCaseOutput, TestOutput,
 };

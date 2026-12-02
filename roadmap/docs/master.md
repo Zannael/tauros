@@ -3414,3 +3414,117 @@ map or coordinates. The agent identified the warp of `MAP_METEOR_FALLS_B1F_1R`,
 pointed it to `MAP_LITTLEROOT_TOWN_BRENDANS_HOUSE_1F` warp 0 through native Edit,
 built, booted and confirmed arrival in Brendan's house (group 1, map 0); History
 recorded the change as AI-generated. The Owner reported that it works.
+
+## Map editor (APP-009, 2026-12-01)
+
+**Implementation decisions (agent):**
+- Model: new change `SetBlocks { layout, blocks: [BlockEdit { x, y, metatile,
+  collision, elevation }] }`; blocks not listed keep their value and a later edit
+  of the same block wins. Generic validation rejects an empty list and, when a map
+  on the layout gives its size, blocks outside it. The Gen 3 connector rejects an
+  unknown layout (`layout.exists`), blocks outside the (pending) size
+  (`blocks.bounds`), metatile > 0x3FF, collision > 3 or elevation > 15
+  (`blocks.attributes`) and metatiles the layout's tilesets do not define
+  (`blocks.metatile`, checked with the renderer's `TilesetPair`); it rewrites only
+  the listed words of `map.bin` (packed as `include/global.fieldmap.h`: metatile
+  0x03FF, collision 0x0C00, elevation 0xF000) and keeps padding words after
+  width × height. Setting identical words writes nothing and records no commit.
+  A resize earlier in the same change set is seen.
+- Events are edited with the existing changes: `AddEvent`, `RemoveEvent`, and
+  `UpsertMap` with the event replaced for moves and field edits (addressed by kind
+  and number within the kind, as the window numbers them). A new NPC gets the
+  connector's Gen 3 defaults (movement range, trainer type…), so the form edits
+  the event as read back. New events use Porymap's defaults; triggers start with
+  `VAR_TEMP_0`/`0` and script `0x0`, signs with script `0x0`.
+- New maps: `CreateLayout` (unless an existing layout is chosen) and `UpsertMap`
+  with the group as a property; the id is `MAP_` + the name with an underscore
+  where a capital follows a lower-case letter or ends a run of capitals
+  (`map_edit::constant_case`). On the pinned expansion the rule gives the real id
+  of all 518 grouped maps outside the FRLG `_Frlg` folders (whose ids drop the
+  suffix).
+- App: `tauros_app::map_edit` turns the window's edits into change sets with
+  provenance Human; `ProjectSession::{edit_map, create_map, metatile_sheet,
+  map_options}` take the operation gate for writes (failing at once while a
+  build, boot or other write runs) and apply through `Connector::apply`; Tauri
+  commands `map_edit`, `map_create`, `map_metatiles`, `map_options` also refuse
+  while the agent works. The paint palette is a PNG of every defined metatile in
+  rows of 8 (primary, then secondary from the split).
+- Interface: tools Inspect / Paint / Events in the Maps header; the side panel
+  opens while editing. Strokes show at once from the palette sheet and are saved
+  500 ms after the last stroke as one `Paint N blocks` change; strokes drawn
+  meanwhile queue for the next save; Preview, Build & play and leaving the view
+  save first. Undo restores to the commit before this view's last edit only while
+  it is still the latest entry in History (otherwise History). The Maps view
+  context (AGT-012) reports the tool and brush.
+- Measured: one paint edit through the session takes 1.4 s in a debug build and
+  0.56 s in release, almost all of it the connector's full project load before
+  validating and the git commit.
+
+**Verified 2026-12-01 UTC (pinned expansion 1.16.4, commit 3796c72):**
+- `cargo test -p tauros-connector-gen3 --test new_maps painted_blocks_change_only_their_words`:
+  three blocks of Route 101 (one primary, one secondary 0x200, one edited twice)
+  change only their words (0x3001, 0x0600, 0x400E); repeating writes no commit;
+  bounds, attributes, undefined metatile 0x3FF, empty list and unknown layout are
+  refused with the fingerprint unchanged; a resize then paint in one set works.
+- `cargo test -p tauros-app --lib map_edit` (3) and `--test map_edit` (3 + 1
+  ignored helper): on a `git archive` copy through `ProjectSession`, a paint, an
+  NPC move, an NPC add/edit/remove, a resize to 22×20 with fill 1, a new map
+  `MAP_TAUROS_MEADOW` (12×10, General + Petalburg) and a paint on it are 8 Human
+  commits the map view reads back; refused edits (outside, undefined metatile,
+  missing trigger, 0 width) change neither HEAD nor the tree; the palette lists
+  the secondary set from 0x200 with `MB_TALL_GRASS`; the id rule matches 518 of
+  518 non-FRLG grouped maps.
+- `TAUROS_DOCKER_TESTS=1 cargo test -p tauros-app --test map_edit edited_maps_build_in_the_container`
+  (139 s): the same edits on a copy of the FND-002 base build built with `make` in
+  the hardened container; `TaurosMeadow_MapScripts`,
+  `TaurosMeadow_Layout_Blockdata` and `TaurosMeadow` are linked.
+- `npm --prefix crates/app/ui test` 68 passed, including `mapedit.test.js`
+  (strokes saved once, interpolated drags, brush flags, rectangle, picker, events
+  by kind and number, resize, undo only while latest, busy guard, new map opens).
+- Built UI with a mocked Tauri API in the built-in browser: palette, painting,
+  adding, editing and dragging a warp, two-click remove, Ctrl+Z, Resize and New
+  map dialogs. Two defects found and fixed: the palette overflowed the side panel
+  (cells now fit, 16–32 px) and the side panel stayed hidden in narrow windows
+  while editing.
+- Debug app on a private Xvfb display with a built copy of the pinned expansion:
+  the real palette showed 656 metatiles; a five-block flower stroke on Route 101,
+  adding an NPC at (9, 5) and dragging it to (11, 5) were recorded as three Human
+  commits; Ctrl+Z recorded `tauros: undo to 0a512944` restoring `map.json`. The
+  tool label "Select" collided with the GBA button name in translations and is now
+  "Inspect".
+- `cargo clippy --workspace --tests -- -D warnings`, `cargo test --workspace`,
+  `python3 -m unittest discover -s tests` (126, 2 skipped).
+
+**Owner check 2026-12-01 (accepted with one change):** the Owner painted, moved and
+edited events and built in Tauros on `map-editor-check-app-009`, then reopened the
+project in Porymap 6.3.1: everything was correct in both. Requirement recorded in
+APP-009: moving an event must be a real drag and drop with no latency.
+
+**Drag and drop without latency (2026-12-02):**
+- Decision (agent): event edits are optimistic. Moving, editing, adding and
+  removing change the shown map at once (a new event is placed after the events
+  of its kind, where `map.json` reads it back) and select it; writes queue and run
+  one at a time; the map is read again once the queue is empty, which also puts
+  back what a refused edit showed. During a drag the marker follows the pointer
+  tile by tile over a dashed outline of its origin.
+- Found on the private display: the dropped event's boot point check (a full
+  project load, about 2 s in debug) held the operation gate longer than the 2 s a
+  write waited, so the save failed with "another project operation is running".
+  Map edits now wait up to 15 s for the gate (`ProjectSession::edit_gate`); reads
+  keep 2 s; builds and boots are refused by the view while they run.
+- Verified 2026-12-02 UTC: `mapedit.test.js` "a dropped event lands at once"
+  (shown and selected before the backend answers, no overlapping writes, three
+  queued saves in order, one map read); `npm --prefix crates/app/ui test` 69
+  passed; `cargo test -p tauros-app --lib --test map_edit --test map_view --test view_context`;
+  clippy. Debug app on a private Xvfb display: the marker followed the pointer
+  during the drag and was at the drop tile 150 ms after release with the save
+  running; three drags made 100 ms apart were saved as three commits in order with
+  no error. The check project's events were then restored with a new commit.
+
+**Not verified / limits.** The Owner has not yet re-checked the drag after the
+change. Map header properties (music, weather, type) and
+connections are not editable in the view; new maps take Porymap's defaults.
+Borders, tileset editing, multi-block brushes, copy/paste and flood fill are not
+offered. Resizing keeps the top-left corner only, like `ResizeLayout`. The agent
+has no MCP tool for `SetBlocks` yet (it edits maps through native file edits or
+`place_npc`). Each save waits for a full project load (above).

@@ -40,6 +40,7 @@ use tauros_app::emu_inspect::{
 use tauros_app::history::{list_history, undo_to, HistoryEntry, UndoReceipt};
 use tauros_app::launch::{Launch, PreparedLaunch, USAGE};
 use tauros_app::view_context::{compose_message, ViewContext};
+use tauros_app::map_edit::{EditResult, MapEdit, MapOptions, MetatileSheet, NewMap};
 use tauros_app::mcp_host::{AgentEmuContext, BuildAndBoot, LastBootTarget, ProjectSession};
 use tauros_app::playback::{buttons_from_mask, emulator_thread, Command, PlaybackStatus};
 use tauros_connector_gen3::toolchain::Toolchain;
@@ -835,6 +836,35 @@ fn map_view(app: tauri::State<'_, App>, map: String) -> Result<tauros_app::map_v
     app.project.as_ref().ok_or("no game project is open")?.map_view(&map)
 }
 
+/// One edit of `map` from the Maps view (APP-009): paint, events, resize. Validated,
+/// snapshotted and recorded as a manual change; refused while the agent works.
+#[tauri::command(async)]
+fn map_edit(app: tauri::State<'_, App>, map: String, edit: MapEdit) -> Result<EditResult, String> {
+    let project = app.project.as_ref().ok_or("no game project is open")?;
+    if app.chat.busy() { return Err("the agent is working; wait for it or stop it".into()); }
+    project.edit_map(&map, &edit)
+}
+
+/// Creates a map, with a new layout unless it reuses one.
+#[tauri::command(async)]
+fn map_create(app: tauri::State<'_, App>, new: NewMap) -> Result<EditResult, String> {
+    let project = app.project.as_ref().ok_or("no game project is open")?;
+    if app.chat.busy() { return Err("the agent is working; wait for it or stop it".into()); }
+    project.create_map(&new)
+}
+
+/// The metatiles of `map`'s tilesets, for the paint palette.
+#[tauri::command(async)]
+fn map_metatiles(app: tauri::State<'_, App>, map: String) -> Result<MetatileSheet, String> {
+    app.project.as_ref().ok_or("no game project is open")?.metatile_sheet(&map)
+}
+
+/// Groups, layouts and tilesets for the New map form.
+#[tauri::command(async)]
+fn map_options(app: tauri::State<'_, App>) -> Result<MapOptions, String> {
+    app.project.as_ref().ok_or("no game project is open")?.map_options()
+}
+
 /// Preview the last built ROM without running the ROM build.
 #[tauri::command(async)]
 fn preview_map(app: tauri::State<'_, App>, map: String, x: i16, y: i16) -> Result<BuildAndBoot, String> {
@@ -1171,6 +1201,10 @@ fn main() {
             preview_map,
             boot_point_check,
             map_view,
+            map_edit,
+            map_create,
+            map_metatiles,
+            map_options,
             mapgen_run,
             mapgen_cancel,
             mapgen_image

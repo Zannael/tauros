@@ -41,6 +41,9 @@ test('maps: a tile alone lists the events on it; nothing open or loading is mark
   assert.deepEqual([none.status, none.reason], ['unavailable', 'no map open']);
   const refused = mapsContext({ map: MAP, settings: SETTINGS, refusal: 'no heal location' });
   assert.equal(value(refused, 'open_map_bootable'), 'no: no heal location');
+  const painting = mapsContext({ map: MAP, settings: SETTINGS, editing: { tool: 'paint', brush: { metatile: 0x1d4, collision: 1, elevation: 3, paintMetatile: true, paintAttributes: false } } });
+  assert.equal(value(painting, 'tool'), 'paint (metatile 0x1D4)');
+  assert.equal(value(mapsContext({ map: MAP, settings: SETTINGS, editing: { tool: 'select' } }), 'tool'), undefined);
 });
 
 test('emulator: the game and its state, stable while it runs', () => {
