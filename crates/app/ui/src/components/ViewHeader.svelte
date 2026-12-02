@@ -1,19 +1,53 @@
 <script>
   // The active view's title and the actions it declares: buttons in order, custom
-  // controls rendered by the view, and an overflow menu for the rest.
+  // controls rendered by the view, and an overflow menu for the rest. When the
+  // header is too narrow for one row, actions with a `collapse` rank move into the
+  // overflow menu, lowest rank first (a control moves as its `commands`).
+  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Popover from './Popover.svelte';
   import MenuItem from './MenuItem.svelte';
   import { viewActions } from '../lib/app.js';
   import { t } from '../lib/i18n.js';
   let { title } = $props();
-  const visible = $derived($viewActions.filter((a) => !a.overflow));
-  const overflow = $derived($viewActions.filter((a) => a.overflow));
+  let header, heading, actionsEl;
+  let collapsed = $state(0);
+
+  const ranked = $derived($viewActions.filter((a) => a.collapse != null && !a.overflow).sort((a, b) => a.collapse - b.collapse));
+  const hidden = $derived(new Set(ranked.slice(0, collapsed).map((a) => a.id)));
+  const visible = $derived($viewActions.filter((a) => !a.overflow && !hidden.has(a.id)));
+  // A control's commands form a group; plain buttons moved together share one.
+  const moved = $derived($viewActions.filter((a) => hidden.has(a.id)).flatMap((a, i, all) =>
+    (a.snippet ? a.commands || [] : [a]).map((c, j) => ({ ...c, id: `${a.id}:${c.id}`, checked: c.checked ?? c.pressed,
+      separator: j === 0 && i > 0 && !!(a.snippet || all[i - 1].snippet) }))));
+  const overflow = $derived([...moved, ...$viewActions.filter((a) => a.overflow).map((a, i) => (i === 0 && moved.length ? { ...a, separator: true } : a))]);
+
+  // One row: the actions sit beside the title and no higher than a button.
+  const wraps = () => !!actionsEl && (actionsEl.offsetTop > heading.offsetTop + 4 || actionsEl.offsetHeight > 40);
+  // A newer fit (another view, another width) takes over from one still running.
+  let generation = 0;
+  async function fit() {
+    if (!header) return;
+    const mine = ++generation;
+    collapsed = 0;
+    await tick();
+    while (mine === generation && wraps() && collapsed < ranked.length) { collapsed++; await tick(); }
+  }
+  // Again when the header is resized or the view declares other actions.
+  const ids = $derived($viewActions.map((a) => a.id).join(','));
+  $effect(() => { ids; fit(); });
+  $effect(() => {
+    if (!header) return;
+    let width = header.clientWidth;
+    const observer = new ResizeObserver(() => { if (header.clientWidth !== width) { width = header.clientWidth; fit(); } });
+    observer.observe(header);
+    return () => observer.disconnect();
+  });
 </script>
 
-<header class="view-header">
-  <h1>{title}</h1>
-  <div class="actions">
+<header class="view-header" bind:this={header}>
+  <h1 bind:this={heading}>{title}</h1>
+  <div class="actions" bind:this={actionsEl}>
     {#each visible as action (action.id)}
       {#if action.snippet}
         {@render action.snippet()}

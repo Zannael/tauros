@@ -76,7 +76,7 @@ export function mapsContext({ map, loading = null, error = null, tile = null, bl
   } else if (editing?.tool === 'events') {
     items.push(item('tool', 'events (drag to move, form to edit)'));
   }
-  items.push(item('display', `overlay ${settings.overlay}, events ${settings.events ? 'shown' : 'hidden'}, grid ${settings.grid ? 'on' : 'off'}, zoom ${settings.zoom}x${settings.follow ? ', following the game' : ''}`));
+  items.push(item('display', `overlay ${settings.overlay}, events ${settings.events ? 'shown' : 'hidden'}, grid ${settings.grid ? 'on' : 'off'}, zoom ${settings.zoom === 'fit' ? 'fit' : `${settings.zoom}x`}${settings.follow ? ', following the game' : ''}`));
   const stale = loading && loading !== map.id;
   return {
     view: 'maps', status: stale ? 'stale' : 'current', reason: stale ? `loading ${loading}` : null, items,

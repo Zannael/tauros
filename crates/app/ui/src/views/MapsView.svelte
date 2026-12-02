@@ -40,7 +40,17 @@
 
   const m = $derived($current);
   const s = $derived($settings);
-  const px = $derived(TILE * s.zoom);
+  // "Fit" shows the whole map in the canvas: half steps from 1× (pixels stay even
+  // enough), finer below.
+  let canvasW = $state(0), canvasH = $state(0);
+  const fitZoom = $derived.by(() => {
+    if (!m || !canvasW || !canvasH) return 1;
+    const z = Math.min((canvasW - 24) / (m.width * TILE), (canvasH - 24) / (m.height * TILE));
+    return z >= 1 ? Math.min(4, Math.floor(z * 2) / 2) : Math.max(0.25, z);
+  });
+  const zoom = $derived(s.zoom === 'fit' ? fitZoom : s.zoom);
+  const px = $derived(TILE * zoom);
+  const zoomName = (z) => (z === 'fit' ? $t('Fit') : `${z}×`);
   const refusal = $derived(m ? m.refusal || project.refusal(m.id) : null);
   const liveTile = $derived(maps.liveOnMap($live));
   const hovered = $derived(hover && m ? maps.block(hover.x, hover.y) : null);
@@ -115,22 +125,24 @@
     viewActions.set([
       { id: 'tool', snippet: toolControl, commands: Object.entries(TOOL_LABELS).map(([id, label]) => ({ id: `map-tool-${id}`, icon: 'map',
         label: $t('Map tool: {tool}', { tool: $t(label) }), run: () => editor.setTool(id) })) },
-      { id: 'undo', icon: 'reset', iconOnly: true, label: $t('Undo the last map edit'), hint: 'Ctrl+Z',
+      { id: 'undo', collapse: 7, icon: 'reset', iconOnly: true, label: $t('Undo the last map edit'), hint: 'Ctrl+Z',
         title: $lastEdit ? $t('Undo: {summary} (Ctrl+Z)', { summary: $lastEdit.summary }) : $t('Undo the last map edit'),
         disabled: !$lastEdit || $saving || !editable, run: editor.undo },
-      { id: 'zoom', snippet: zoomControl, commands: ZOOMS.map((z) => ({ id: `map-zoom-${z}`, icon: 'zoom', label: $t('Map zoom: {zoom}×', { zoom: z }), run: () => maps.setSetting('zoom', z) })) },
-      { id: 'overlays', snippet: overlayControl, commands: [
-        { id: 'map-collision', icon: 'layers', label: $t('Show collision'), run: () => maps.setSetting('overlay', s.overlay === 'collision' ? 'none' : 'collision') },
-        { id: 'map-elevation', icon: 'layers', label: $t('Show elevation'), run: () => maps.setSetting('overlay', s.overlay === 'elevation' ? 'none' : 'elevation') },
-        { id: 'map-events', icon: 'layers', label: $t('Show events'), run: () => maps.setSetting('events', !s.events) },
-        { id: 'map-grid', icon: 'layers', label: $t('Show the grid'), run: () => maps.setSetting('grid', !s.grid) }] },
-      { id: 'list', icon: 'panel', iconOnly: true, label: $t('Maps list'), pressed: showList, run: () => (chosenList = !showList) },
-      { id: 'side', icon: 'info', iconOnly: true, label: $t('Details panel'), pressed: showSide, run: () => (chosenSide = !showSide) },
-      { id: 'follow', icon: 'gamepad', label: $t('Follow the game'), pressed: s.follow,
+      // `collapse`: which go to the ⋯ menu first when the header is narrow.
+      { id: 'zoom', collapse: 4, snippet: zoomControl, commands: ZOOMS.map((z) => ({ id: `map-zoom-${z}`, icon: 'zoom', checked: s.zoom === z,
+        label: $t('Map zoom: {zoom}', { zoom: zoomName(z) }), run: () => maps.setSetting('zoom', z) })) },
+      { id: 'overlays', collapse: 5, snippet: overlayControl, commands: [
+        { id: 'map-collision', icon: 'layers', checked: s.overlay === 'collision', label: $t('Show collision'), run: () => maps.setSetting('overlay', s.overlay === 'collision' ? 'none' : 'collision') },
+        { id: 'map-elevation', icon: 'layers', checked: s.overlay === 'elevation', label: $t('Show elevation'), run: () => maps.setSetting('overlay', s.overlay === 'elevation' ? 'none' : 'elevation') },
+        { id: 'map-events', icon: 'layers', checked: s.events, label: $t('Show events'), run: () => maps.setSetting('events', !s.events) },
+        { id: 'map-grid', icon: 'layers', checked: s.grid, label: $t('Show the grid'), run: () => maps.setSetting('grid', !s.grid) }] },
+      { id: 'list', collapse: 1, icon: 'panel', iconOnly: true, label: $t('Maps list'), pressed: showList, run: () => (chosenList = !showList) },
+      { id: 'side', collapse: 2, icon: 'info', iconOnly: true, label: $t('Details panel'), pressed: showSide, run: () => (chosenSide = !showSide) },
+      { id: 'follow', collapse: 6, icon: 'gamepad', label: $t('Follow the game'), pressed: s.follow,
         title: $t('Open the map the game is on whenever it changes'), run: () => maps.setFollow(!s.follow, $live) },
-      { id: 'live', icon: 'map', iconOnly: true, label: $t("Show the game's map"), disabled: $live?.live_status !== 'ok' || !$live?.live_map,
+      { id: 'live', collapse: 3, icon: 'map', iconOnly: true, label: $t("Show the game's map"), disabled: $live?.live_status !== 'ok' || !$live?.live_map,
         run: () => maps.showLive($live) },
-      { id: 'preview', icon: 'play', label: $t('Preview here'), busy: $operation === 'preview',
+      { id: 'preview', collapse: 8, icon: 'play', label: $t('Preview here'), busy: $operation === 'preview',
         title: $info?.built ? $t('Start a fresh preview of the last build at the selected tile') : $t('No build yet: use Build & play'),
         disabled: !canPlay || !$info?.built, run: () => play(false) },
       { id: 'build-play', primary: true, icon: 'hammer', label: $t('Build & play here'), busy: $operation === 'build_and_play',
@@ -220,9 +232,9 @@
 {/snippet}
 
 {#snippet zoomControl()}
-  <Popover icon="zoom" label="" title={$t('Map zoom: {zoom}×', { zoom: s.zoom })}>
+  <Popover icon="zoom" label="" title={$t('Map zoom: {zoom}', { zoom: zoomName(s.zoom) })}>
     {#snippet children({ close })}
-      {#each ZOOMS as z}<MenuItem label={`${z}×`} checked={s.zoom === z} onclick={() => { close(); maps.setSetting('zoom', z); }} />{/each}
+      {#each ZOOMS as z}<MenuItem label={zoomName(z)} checked={s.zoom === z} onclick={() => { close(); maps.setSetting('zoom', z); }} />{/each}
     {/snippet}
   </Popover>
 {/snippet}
@@ -283,7 +295,7 @@
       <p class="small error-text err-line">{$t('Could not open {map}: {cause}', { map: $error.map, cause: $error.message })}
         <button type="button" onclick={() => maps.open($error.map)}>{$t('Retry')}</button></p>
     {/if}
-    <div class="scroll canvas">
+    <div class="scroll canvas" bind:clientWidth={canvasW} bind:clientHeight={canvasH}>
       {#if m}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <div class="mapbox tool-{$tool}" style:width="{m.width * px}px" style:height="{m.height * px}px"
@@ -305,7 +317,7 @@
                 aria-label="{$t(KINDS[e.kind][1])}: {eventLabel(e, kindIndex(m.events, i))}"
                 onmousedown={(ev) => { if ($tool === 'events' && ev.button === 0 && editable) { ev.preventDefault(); drag = { index: i, x: e.position.x, y: e.position.y }; } }}
                 onclick={(ev) => { ev.stopPropagation(); maps.selectEvent(i); panel = 'events'; }}
-                ondblclick={(ev) => { ev.stopPropagation(); maps.followWarp(e); }}>{#if s.zoom > 1}{KINDS[e.kind][0]}{/if}</button>
+                ondblclick={(ev) => { ev.stopPropagation(); maps.followWarp(e); }}>{#if zoom > 1}{KINDS[e.kind][0]}{/if}</button>
             {/each}
           {/if}
           {#if drag && m.events[drag.index]}
@@ -424,7 +436,7 @@
   .bar > * { flex: none; }
   .bar .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .err-line { margin: 6px 10px; display: flex; gap: 8px; align-items: center; }
-  .canvas { flex: 1; background: var(--game-bg); padding: 12px; }
+  .canvas { flex: 1; background: var(--game-bg); padding: 12px; display: flex; }
   .mapbox { position: relative; cursor: crosshair; margin: auto; user-select: none; }
   .mapbox.tool-paint .event { pointer-events: none; opacity: .45; }
   .mapbox.tool-events .event { cursor: grab; }

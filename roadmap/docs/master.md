@@ -3528,3 +3528,34 @@ Borders, tileset editing, multi-block brushes, copy/paste and flood fill are not
 offered. Resizing keeps the top-left corner only, like `ResizeLayout`. The agent
 has no MCP tool for `SetBlocks` yet (it edits maps through native file edits or
 `place_npc`). Each save waits for a full project load (above).
+
+## Header and map canvas at narrow widths (APP-010, 2026-12-02)
+
+**Decision (agent):** view headers stay on one row. Actions may carry a `collapse`
+rank; `ViewHeader` measures after each layout (resize, other actions) and moves
+ranked actions into ⋯, lowest rank first, until the actions sit beside the title;
+a control moves as its `commands` with their checked state. Maps ranks: list 1,
+details 2, show game's map 3, zoom 4, overlays 5, follow 6, undo 7, preview 8
+(tools and Build & play stay). Emulator: scale 1, audio 2, screenshot 3, tools
+panel 4, reset 5, speed 6, rewind 7. The map has a Fit zoom (now the default):
+the whole map in the canvas, half steps from 1× up to 4×, finer below 1×,
+centred. Verification is recorded under APP-010 in TODO.md.
+
+## Cost of one map edit (measured 2026-12-02)
+
+**Verified (temporary timers in `Gen3Connector::state`/`apply`, removed after;
+pinned expansion, one-block paint of Route 101), debug / release:**
+- Connector state load 650 / 160 ms: vocabulary 83 / 8, trainers 70 / 12, the
+  939 `map.json` 180 / 55, scripts 125 / 30, and the flag-usage scan, which reads
+  every `.inc/.s/.pory/.json/.c/.h` under `data`, `src` and `include` (2,972 files,
+  58 MB) on every load, 140 / 60.
+- Validation 420 / 130 ms (the generic simulation clones the snapshot, map limits
+  are checked for all 939 maps, the tileset pair is loaded); planning 180 / 80 ms
+  (every `map.json` is rendered to find the changed ones); git add, status and
+  commit about 100 ms each in a real project (40–60 ms per command).
+- Total about 1.4 s debug, 0.5 s release. A fresh `git archive` fixture pays a
+  one-time rehash on its first `git add -A` (seconds), which real projects do not.
+- Memory: one `ProjectSnapshot` of the expansion held in memory adds about 17 MB
+  of RSS (939 maps, 16,570 scenes, 855 trainers; 11 MB as JSON). The connector's
+  internal state also keeps the parsed files and texts, so a cached state would be
+  larger; not measured.

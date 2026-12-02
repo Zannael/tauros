@@ -4,7 +4,8 @@
 import { writable, get } from 'svelte/store';
 
 export const TILE = 16;
-export const ZOOMS = [1, 2, 3, 4];
+// 'fit' shows the whole map in the canvas.
+export const ZOOMS = ['fit', 1, 2, 3, 4];
 export const OVERLAYS = ['none', 'collision', 'elevation'];
 
 // What a block is for walking, as the boot point check reads it (EMU-006).
@@ -37,7 +38,7 @@ export function createMaps({ ipc, project, notify = () => {}, t = (s) => s }) {
   const tile = writable(null);           // { x, y } selected
   const tileCheck = writable(null);      // boot_point_check result for the selected tile
   const selectedEvent = writable(null);  // index into current.events
-  const settings = writable({ zoom: 2, overlay: 'none', events: true, grid: false, follow: false });
+  const settings = writable({ zoom: 'fit', overlay: 'none', events: true, grid: false, follow: false });
   let request = 0, lastLive = null;
 
   const block = (map, x, y) => {
