@@ -92,6 +92,38 @@ struct State {
     snapshot: ProjectSnapshot,
 }
 
+/// What a change set needs loaded besides maps, layouts and flag definitions
+/// (G3-012): trainers with the vocabulary, scripts with the scenes, and the scan of
+/// the sources for flags in use. Skipped parts load empty, so a map edit does not
+/// pay for reading every source file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Needs {
+    trainers: bool,
+    scripts: bool,
+    flag_usage: bool,
+}
+
+impl Needs {
+    const ALL: Self = Self { trainers: true, scripts: true, flag_usage: true };
+
+    /// An empty set validates the whole project (before a build or the tests).
+    fn of(changes: &ChangeSet) -> Self {
+        if changes.changes.is_empty() {
+            return Self::ALL;
+        }
+        let mut needs = Self { trainers: false, scripts: false, flag_usage: false };
+        for change in &changes.changes {
+            match change {
+                Change::UpsertTrainer { .. } | Change::RemoveTrainer { .. } => needs.trainers = true,
+                Change::UpsertScene { .. } | Change::RemoveScene { .. } => needs.scripts = true,
+                Change::AllocateFlag { .. } => needs.flag_usage = true,
+                _ => {}
+            }
+        }
+        needs
+    }
+}
+
 /// Keeps the toolchain's level when a build diagnostic enters the model (MCP-006).
 fn severity(level: &Level) -> tauros_model::Severity {
     match level {
@@ -203,11 +235,21 @@ impl Gen3Connector {
     }
 
     fn state(&self) -> Result<State, ConnectorError> {
-        let mut vocab = Vocabulary::read(&self.root).map_err(ConnectorError::Io)?;
-        let party_text = self.read(TRAINERS_FILE)?;
-        let party = PartyFile::parse(&party_text).map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
-        party.observe_names(&mut vocab).map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
-        let trainers = party.trainers(&vocab).map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
+        self.state_for(Needs::ALL)
+    }
+
+    fn state_for(&self, needs: Needs) -> Result<State, ConnectorError> {
+        let (vocab, party, trainers) = if needs.trainers {
+            let mut vocab = Vocabulary::read(&self.root).map_err(ConnectorError::Io)?;
+            let party_text = self.read(TRAINERS_FILE)?;
+            let party = PartyFile::parse(&party_text).map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
+            party.observe_names(&mut vocab).map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
+            let trainers = party.trainers(&vocab).map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
+            (vocab, party, trainers)
+        } else {
+            let party = PartyFile::parse("").map_err(|e| format_err(TRAINERS_FILE, Some(e.line), e.message))?;
+            (Vocabulary::default(), party, Vec::new())
+        };
 
         let layouts = Layouts::parse(&self.read(LAYOUTS_FILE)?).map_err(|e| format_err(LAYOUTS_FILE, None, e.0))?;
         let maps_header = self.read(WARP_IDS_HEADER).unwrap_or_default();
@@ -238,11 +280,13 @@ impl Gen3Connector {
         let mut scripts = BTreeMap::new();
         let mut scenes: BTreeMap<ScriptLabel, (SceneSource, Scene)> = BTreeMap::new();
         let mut script_files: Vec<(String, Option<MapId>)> = Vec::new();
-        for (id, (dir, _, _)) in &maps {
-            script_files.push((format!("{MAPS_DIR}/{dir}/scripts.inc"), Some(id.clone())));
-        }
-        for name in self.list(SHARED_SCRIPTS_DIR).into_iter().filter(|n| n.ends_with(".inc")) {
-            script_files.push((format!("{SHARED_SCRIPTS_DIR}/{name}"), None));
+        if needs.scripts {
+            for (id, (dir, _, _)) in &maps {
+                script_files.push((format!("{MAPS_DIR}/{dir}/scripts.inc"), Some(id.clone())));
+            }
+            for name in self.list(SHARED_SCRIPTS_DIR).into_iter().filter(|n| n.ends_with(".inc")) {
+                script_files.push((format!("{SHARED_SCRIPTS_DIR}/{name}"), None));
+            }
         }
         for (rel, map) in script_files {
             if !self.root.join(&rel).is_file() {
@@ -263,9 +307,11 @@ impl Gen3Connector {
             }
             scripts.insert(rel, file);
         }
-        let mut scene_dirs: Vec<(String, Option<MapId>)> =
-            maps.iter().map(|(id, (dir, _, _))| (scripts::scene_dir(Some(dir)), Some(id.clone()))).collect();
-        scene_dirs.push((scripts::scene_dir(None), None));
+        let mut scene_dirs: Vec<(String, Option<MapId>)> = Vec::new();
+        if needs.scripts {
+            scene_dirs.extend(maps.iter().map(|(id, (dir, _, _))| (scripts::scene_dir(Some(dir)), Some(id.clone()))));
+            scene_dirs.push((scripts::scene_dir(None), None));
+        }
         for (dir, map) in scene_dirs {
             for name in self.list(&dir).into_iter().filter(|n| n.ends_with(".pory")) {
                 let label = ScriptLabel(name.trim_end_matches(".pory").to_owned());
@@ -293,7 +339,7 @@ impl Gen3Connector {
             }
         }
         let mut used_flags = BTreeSet::new();
-        for (dir, exts) in USAGE_ROOTS {
+        for (dir, exts) in USAGE_ROOTS.iter().filter(|_| needs.flag_usage) {
             let mut files = Vec::new();
             walk(&self.root, dir, &mut |rel| {
                 if exts.iter().any(|e| rel.ends_with(&format!(".{e}"))) && !FLAG_DEFINITION_FILES.contains(&rel) {
@@ -372,15 +418,21 @@ impl Gen3Connector {
                 properties: Default::default(),
             });
         }
-        let mut found = validate::check(&view, changes);
-        found.extend(self.baseline_ids.check(&self.root));
-        if let Ok(final_state) = validate::simulate(&view, changes) {
-            let limits = crate::limits::Limits::read(&self.root);
-            for (id, map) in &final_state.maps {
-                if state.pseudo_maps.contains(id) { continue; }
-                found.extend(limits.check(map, self.baseline_npc_peaks.get(id).copied().unwrap_or(0), None));
+        let mut found = Vec::new();
+        match validate::simulate(&view, changes) {
+            Ok(final_state) => {
+                // A non-empty set is checked on the maps it changes; an empty one
+                // (before a build or the tests) on every map.
+                let whole = changes.changes.is_empty();
+                let limits = crate::limits::Limits::read(&self.root);
+                for (id, map) in &final_state.maps {
+                    if state.pseudo_maps.contains(id) || (!whole && view.maps.get(id) == Some(map)) { continue; }
+                    found.extend(limits.check(map, self.baseline_npc_peaks.get(id).copied().unwrap_or(0), None));
+                }
             }
+            Err(violations) => found.extend(violations),
         }
+        found.extend(self.baseline_ids.check(&self.root));
         let mut pending = Pending::new(state);
         let limits = crate::limits::Limits::read(&self.root);
         let mut allocations = 0usize;
@@ -483,9 +535,8 @@ impl Gen3Connector {
                 b.x, b.y, b.metatile, b.collision, b.elevation)));
         }
         if let Some(layout) = pending.layouts.get(id) {
-            let mut problems = Vec::new();
-            let pair = crate::render::TilesetPair::load(&self.root, layout, &mut problems);
-            let mut undefined: Vec<u16> = blocks.iter().map(|b| b.metatile).filter(|m| pair.metatile(*m).is_none()).collect();
+            let counts = crate::render::MetatileCounts::read(&self.root, layout);
+            let mut undefined: Vec<u16> = blocks.iter().map(|b| b.metatile).filter(|m| !counts.defines(*m)).collect();
             undefined.sort_unstable();
             undefined.dedup();
             if !undefined.is_empty() {
@@ -626,11 +677,18 @@ impl Gen3Connector {
         }
         put(OPPONENTS_HEADER, &state.opponents_text, work.opponents_text.clone());
         put(TRAINERS_FILE, &state.party.emit(), work.party.emit());
-        for (id, (dir, file, _)) in &work.maps {
+        for (id, (dir, file, model)) in &work.maps {
+            // A map whose model did not change keeps its file (set_map rewrites both).
+            if state.maps.get(id).is_some_and(|(_, _, m)| m == model) {
+                continue;
+            }
             let before = state.maps.get(id).map(|(_, f, _)| f.render()).unwrap_or_default();
             put(&format!("{MAPS_DIR}/{dir}/map.json"), &before, file.render());
         }
         for (rel, file) in &work.scripts {
+            if state.scripts.get(rel) == Some(file) {
+                continue;
+            }
             let before = state.scripts.get(rel).map(ScriptFile::render).unwrap_or_default();
             put(rel, &before, file.render());
         }
@@ -1182,14 +1240,14 @@ impl Connector for Gen3Connector {
     }
 
     fn validate(&self, changes: &ChangeSet) -> Vec<Violation> {
-        match self.state() {
+        match self.state_for(Needs::of(changes)) {
             Ok(state) => self.check(&state, changes),
             Err(e) => vec![Violation::error(None, "project.load", e.to_string())],
         }
     }
 
     fn apply(&mut self, changes: &ChangeSet) -> Result<Applied, ConnectorError> {
-        let state = self.state()?;
+        let state = self.state_for(Needs::of(changes))?;
         let violations = self.check(&state, changes);
         if violations.iter().any(|v| v.severity == tauros_model::Severity::Error) {
             return Err(ConnectorError::Rejected(violations));

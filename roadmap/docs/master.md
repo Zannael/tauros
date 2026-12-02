@@ -3559,3 +3559,51 @@ pinned expansion, one-block paint of Route 101), debug / release:**
   of RSS (939 maps, 16,570 scenes, 855 trainers; 11 MB as JSON). The connector's
   internal state also keeps the parsed files and texts, so a cached state would be
   larger; not measured.
+
+## Fast connector writes (G3-012, 2026-12-02)
+
+**Owner decision (Simone, 2026-12-02):** option 2 of "Cost of one map edit": make
+writes cost what they touch, without keeping state in memory.
+
+**Implementation decisions (agent):**
+- `Gen3Connector::state_for(Needs)`: `validate` and `apply` load trainers with the
+  vocabulary only for trainer changes, scripts and scenes only for scene changes,
+  and run the flag-usage scan only for flag allocations; skipped parts load empty.
+  An empty change set (the validation before a build and before the tests) and
+  `load` keep `Needs::ALL`. Maps, layouts, groups, tilesets and flag definitions
+  are always loaded.
+- `check` simulates the change set once (it ran the generic simulation twice) and,
+  for a non-empty set, checks map limits only on maps whose model the set changes;
+  an empty set still checks every map. A pre-existing problem on an untouched map
+  therefore no longer blocks unrelated edits; the build validation reports it.
+- `plan` renders only maps whose model changed and scripts that differ.
+- Painted metatiles are checked with `render::MetatileCounts` (the size of the
+  tilesets' `metatiles.bin`), not by decoding the tileset images; it agrees with
+  `TilesetPair::metatile` on every id of every tileset pair in the expansion.
+- `ProjectSession::check_point` and the preview target check read only the target
+  map (`model_map`), not the whole project.
+
+**Verified 2026-12-02 UTC:**
+- `cargo test -p tauros-connector-gen3 --test scoped_writes`: with a duplicated
+  trainer in `trainers.party` a paint still validates and writes only `map.bin`,
+  while a trainer change and the empty-set validation report `trainers.party`;
+  with a Poryscript scene duplicating an assembly label a paint still writes, while
+  a scene change and the empty-set validation report it; the metatile counts agree
+  with the renderer for all ids of every tileset pair.
+- Timings through `ProjectSession` on a copy of a built check project with a settled
+  git index, same harness, three paints and boot point checks of Route 101, before
+  → after: debug paint 1.25–1.49 s → 0.77–0.82 s, boot point check 690 ms → 32 ms;
+  release paint 0.44–0.67 s → 0.21–0.50 s, boot point check 208 ms → 9 ms.
+  Instrumented git calls show about 0.3 s of the debug paint is git (two `add -A`,
+  two `status`, `commit`, about 50 ms each).
+- Existing suites unchanged (see G3-012 Verification in TODO.md).
+
+**Observations, not verified as causes.** Some runs showed paints of 1.5–6.6 s
+after the first; they did not recur in four later runs; the machine's load average
+was about 13 at the time. `git status --porcelain` with a staged change took
+0.54 s once against 0.04 s with `--no-renames` in a manual test on the same copy;
+inside the guard it measured 45–70 ms, so it was not changed.
+
+**Limits.** A map edit still parses every `map.json` (about 180 ms debug) because
+warp destinations, groups and new map names are validated against all maps. A
+cached state (option 3) was not attempted.

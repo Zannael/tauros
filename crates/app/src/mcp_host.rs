@@ -541,8 +541,9 @@ impl ProjectSession {
     /// tile when not. Does not build or touch the emulator.
     pub fn check_point(&self, map: &str, x: i16, y: i16) -> Result<PointReport, String> {
         let _operation = self.read_gate()?;
-        let snapshot = self.connector.lock().map_err(|_| "connector lock poisoned")?.load().map_err(|e| e.to_string())?;
-        let assessment = assess_boot_point(&self.dir, &snapshot.maps, &MapId::from(map), x, y).map_err(|e| e.0)?;
+        // Only the map itself is read (G3-012), not the whole project.
+        let maps = BTreeMap::from([(MapId::from(map), self.model_map(map)?)]);
+        let assessment = assess_boot_point(&self.dir, &maps, &MapId::from(map), x, y).map_err(|e| e.0)?;
         Ok(PointReport {
             ok: assessment == PointAssessment::Fine,
             map_refused: matches!(assessment, PointAssessment::MapRefused(_)),
@@ -557,10 +558,10 @@ impl ProjectSession {
     // Caller owns the project operation gate. Run before build or ROM reload.
     fn validate_preview_target(&self, map: &str, x: i16, y: i16) -> Result<(), String> {
         let checked = (|| {
-            let snapshot = self.connector.lock().map_err(|_| "connector lock poisoned")?.load().map_err(|e| e.to_string())?;
-            snapshot.maps.get(&MapId::from(map)).and_then(MapPreviewInfo::from_map)
-                .ok_or_else(|| format!("unknown or unsupported preview map {map}"))?.validate(x, y)?;
-            check_boot_point(&self.dir, &snapshot.maps, &MapId::from(map), x, y).map_err(|e| e.0)
+            let found = self.model_map(map).map_err(|_| format!("unknown or unsupported preview map {map}"))?;
+            MapPreviewInfo::from_map(&found).ok_or_else(|| format!("unknown or unsupported preview map {map}"))?.validate(x, y)?;
+            let maps = BTreeMap::from([(MapId::from(map), found)]);
+            check_boot_point(&self.dir, &maps, &MapId::from(map), x, y).map_err(|e| e.0)
         })();
         if let Err(cause) = &checked {
             log_boot_failure(map, x, y, cause);

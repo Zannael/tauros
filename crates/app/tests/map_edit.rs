@@ -32,8 +32,15 @@ fn edit_route101(project: &ProjectSession) {
     let before = project.map_view(route).unwrap();
     let metatile = if before.metatiles[5 * 20 + 4] == 0x001 { 0x002 } else { 0x001 };
     let started = std::time::Instant::now();
+    project.check_point(route, 5, 5).unwrap();
+    eprintln!("boot point check: {:?}", started.elapsed());
+    let started = std::time::Instant::now();
     let result = project.edit_map(route, &paint(4, 5, metatile)).unwrap();
     eprintln!("one paint edit: {:?}", started.elapsed());
+    let started = std::time::Instant::now();
+    let other = if before.metatiles[6 * 20 + 4] == 0x001 { 0x002 } else { 0x001 };
+    project.edit_map(route, &paint(4, 6, other)).unwrap();
+    eprintln!("second paint edit: {:?}", started.elapsed());
     assert_eq!(result.touched, ["data/layouts/Route101/map.bin"]);
     let after = project.map_view(route).unwrap();
     assert_eq!((after.metatiles[5 * 20 + 4], after.collision[5 * 20 + 4]), (metatile, 1));
@@ -90,9 +97,9 @@ fn edits_are_manual_commits_the_view_reads_back() {
     let start = git(dir.path(), &["rev-parse", "HEAD"]);
     edit_route101(&project);
     let history = list_history(dir.path(), 20).unwrap();
-    let ours: Vec<_> = history.iter().take(8).collect();
+    let ours: Vec<_> = history.iter().take(9).collect();
     assert!(ours.iter().all(|e| format!("{:?}", e.origin) == "Human"), "{ours:#?}");
-    assert_eq!(git(dir.path(), &["rev-list", "--count", &format!("{}..HEAD", start.trim())]).trim(), "8");
+    assert_eq!(git(dir.path(), &["rev-list", "--count", &format!("{}..HEAD", start.trim())]).trim(), "9");
     assert!(git(dir.path(), &["status", "--porcelain"]).is_empty());
 
     // Refused edits write nothing.

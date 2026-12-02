@@ -297,6 +297,42 @@ impl Tileset {
     }
 }
 
+/// How many metatiles a layout's tilesets define, from the size of their metatile
+/// files alone (no image is decoded), for checking painted blocks quickly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MetatileCounts {
+    pub primary: usize,
+    pub secondary: usize,
+    /// Secondary metatile ids start here (`NUM_METATILES_IN_PRIMARY`).
+    pub split: usize,
+}
+
+impl MetatileCounts {
+    pub fn read(project: &Path, layout: &Layout) -> Self {
+        let index = TilesetIndex::read(project);
+        let count = |name: &str, secondary: bool| {
+            if matches!(name, "0" | "NULL" | "") {
+                return 0;
+            }
+            let bytes_per_metatile = Metatiles::TILES_PER_METATILE * 2;
+            index.files(project, name, secondary).metatiles
+                .and_then(|p| fs::metadata(project.join(p)).ok())
+                .map_or(0, |m| m.len() as usize / bytes_per_metatile)
+        };
+        Self {
+            primary: count(&layout.primary_tileset, false),
+            secondary: count(&layout.secondary_tileset, true),
+            split: Limits::read(project, layout.layout_version.as_deref()).metatiles_in_primary,
+        }
+    }
+
+    /// Whether metatile `id` exists, as [`TilesetPair::metatile`] would find it.
+    pub fn defines(&self, id: u16) -> bool {
+        let id = usize::from(id);
+        if id < self.split { id < self.primary } else { id - self.split < self.secondary }
+    }
+}
+
 /// A layout drawn at 16 px per block, with what each block is.
 #[derive(Clone, Debug)]
 pub struct RenderedLayout {
