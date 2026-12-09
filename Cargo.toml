@@ -26,10 +26,16 @@ tauros-mcp = { path = "crates/mcp" }
 tauros-agent-bridge = { path = "crates/agent-bridge" }
 tauros-mgba-sys = { path = "crates/mgba-sys" }
 
+# Full debug info made target/ grow by tens of GB (GOV-004). Line tables keep file and
+# line numbers in backtraces of the workspace's own crates; dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
 # Dependencies (hashing, bindgen) are optimised even in debug builds; the workspace's
 # own crates stay unoptimised for debugging.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # The emulator loop must hold 59.7 fps in debug builds too (EMU-004).
 [profile.dev.package.tauros-emu]

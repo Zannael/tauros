@@ -69,6 +69,14 @@ contracts live in [docs/master.md](docs/master.md). The derived
   Completion: Policy is in README and AGENTS.md; a test commits a nested repository in a temporary git repo and the privacy check rejects it; all tests and both checks pass.
   Verification: 2026-11-18 UTC: `python3 -m unittest discover -s tests -v` ran 43 tests, all OK, including test_nested_repository_is_rejected (temporary repo with an embedded repository staged: exit 1, "nested repository") and the .gitmodules name check; `check_private.py --all` and `check_roadmap.py` passed before commit. Limits: the policy binds this repository and its agents; FND-002 and G3-001 must still implement the manifest, fetch script and push-URL disabling.
 
+- [x] **Done** **GOV-004** Keep the build cache bounded with a post-task cleanup step.
+  Depends on: `GOV-001`.
+  Responsible: Agent
+  Owner: Claude Code
+  Scope: Owner request 2026-12-09: target/ had grown to 64 GB (37 GB stale debug deps, 24 GB incremental). Reduce dev-profile debug info in Cargo.toml (workspace crates line tables only, dependencies none) so backtraces keep file and line; add stdlib scripts/clean_build.py that reports target/ size, removes incremental caches and runs `cargo clean` above a size threshold, with tests; add the post-task cleanup step to the AGENTS.md roadmap workflow and the README; record the decision in master.md. Excludes $TAUROS_DATA, sidecar and node_modules. Refs: plan §"Rules for the agents writing the code".
+  Completion: target/ is cleaned and the tauros-mcp binaries rebuilt; a fresh debug build of the workspace is measured and is smaller than before; clean_build.py tests pass; the AGENTS.md step and master.md entry exist; both roadmap checks pass.
+  Verification: 2026-12-09 UTC: `cargo clean` removed 112301 files (72.4 GiB); with debug = "line-tables-only" (workspace) and debug = false (dependencies) a fresh `cargo build --workspace` succeeded in 2 min 37 s and target/ measured 1.9 GB (was 64 GB), with tauros-mcp, tauros-mcp-project and tauros-app rebuilt and tauros-mcp still carrying .debug_line; `clean_build.py --dry-run` then a real run removed debug/incremental (1.8 -> 1.3 GB) and kept the binaries; `python3 -m unittest discover -s tests` ran 132 tests OK (2 skipped), including 6 in test_clean_build.py; AGENTS.md step 9, the README Development note and the master.md entry were added. Limits: the release build was removed and not rebuilt; panic backtraces were not exercised; `cargo test --workspace` was not run.
+
 ## Open decisions and research
 
 - [x] **Done** **RES-001** Analyse poryrom and porygon and decide what to reuse.
@@ -751,7 +759,7 @@ Each H2 section of the plan maps to the tasks that satisfy it.
 - plan §"Layered architecture": `FND-001`, `MOD-001`, `MCP-002`, `MCP-005`, `AGT-008`, `EMU-001`, `APP-003`, `APP-006`, `APP-007`, `AGT-012`.
 - plan §"Decisions made": `RES-001`, `RES-002`, `RES-003`, `DEC-001`, `DEC-002`, `FND-001`, `MCP-001`, `AGT-001`, `AGT-002`, `AGT-004`, `AGT-008`, `EMU-004`.
 - plan §"Layered roadmap toward the beta": Phase 0 `FND-001`, `FND-002`, `RES-001`; Phase 1 `MOD-001`, `G3-001`, `G3-002`, `G3-003`, `G3-004`, `G3-005`, `G3-006`, `G3-007`, `G3-008`, `G3-009`, `G3-010`, `G3-011`, `G3-012`; Phase 3 design `VER-001`; Phase 2 `EMU-001`, `EMU-002`, `EMU-003`, `EMU-004`, `EMU-005`, `EMU-006`; Phase 3 `MCP-001`, `MCP-002`, `MCP-003`, `MCP-004`, `MCP-006`; Phase 4 `AGT-001`, `AGT-002`, `AGT-003`, `AGT-004`, `AGT-005`, `AGT-006`, `AGT-007`, `AGT-008`, `AGT-009`, `AGT-010`, `AGT-011`; Phase 5 `APP-006`, `APP-001`, `APP-009`, `APP-010`, `APP-002`, `APP-011`, `APP-003`, `APP-004`, `APP-005`, `APP-008`, `MCP-005`; Phase 6 `GFX-001`, `GFX-002`, `GFX-003`, `GFX-004`.
-- plan §"Rules for the agents writing the code": `GOV-002`, `AGT-008`, `G3-001`, `G3-002`, `G3-003`, `G3-006`, `G3-009`, `G3-010`, `G3-011`, `EMU-005`, `MCP-004`, `APP-005`, `FND-001`, `DEC-001`.
+- plan §"Rules for the agents writing the code": `GOV-002`, `GOV-004`, `AGT-008`, `G3-001`, `G3-002`, `G3-003`, `G3-006`, `G3-009`, `G3-010`, `G3-011`, `EMU-005`, `MCP-004`, `APP-005`, `FND-001`, `DEC-001`.
 - plan §"Mature tools to integrate as they are": `FND-002`, `G3-003`, `G3-004`, `G3-005`, `GB-001`.
 - plan §"Young projects to take ideas from": `RES-001`, `DOC-001`, `VER-001`, `G3-007`, `DEC-002`, `MCP-003`, `GFX-003`.
 - plan §"Graphics assets and visual enhancements": `RES-004`, `RES-005`, `DEC-004`, `GFX-001`, `GFX-002`, `GFX-004`, `GFX-005`, `GFX-006`, `GFX-007`, `GFX-008`, `GFX-009`, `GFX-010`, `GFX-011`, `GFX-012`, `GFX-013`, `GFX-014`, `GFX-015`, `GFX-016`.

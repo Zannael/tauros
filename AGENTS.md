@@ -29,6 +29,9 @@ with the owner (Simone) in Italian; write code and reusable documentation in Eng
    kept distinct from hypotheses and intentions.
 8. Never renumber or reuse IDs; retire them under Retired IDs with a reason and
    rewrite dependants explicitly.
+9. After a task is committed, run `python3 scripts/clean_build.py` (no build or app
+   from this checkout running) and rebuild the binaries you use if it ran
+   `cargo clean`.
 
 ## Privacy before commits
 

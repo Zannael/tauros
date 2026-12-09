@@ -307,6 +307,16 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+Cargo never removes stale artefacts, so `target/` grows with every build (GOV-004).
+After a task, with no build or app from this checkout running, remove the incremental
+caches; above 20 GB (`--max-gb`) the script also runs `cargo clean`, so rebuild the
+binaries you use afterwards (for example `cargo build -p tauros-mcp`). `--dry-run`
+only reports, `--full` always cleans:
+
+```bash
+python3 scripts/clean_build.py
+```
+
 GBA toolchain and pinned base ROM (Docker, no host installs):
 
 ```bash

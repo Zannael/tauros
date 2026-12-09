@@ -808,6 +808,21 @@ changes afterwards. `TAUROS_DOCKER_TESTS=1` `mcp_domain_gen3` and
 new live agent turn was run on the bounded result; full logs are not offered to
 agents.
 
+## Build cache size (GOV-004)
+
+- **Accepted** 2026-12-09 by the owner: after each committed task agents run
+  `scripts/clean_build.py` (AGENTS.md workflow step 9), which removes the incremental
+  caches and runs `cargo clean` when target/ exceeds 20 GB. The dev profile keeps
+  line tables only for the workspace crates and no debug info for dependencies.
+- **Verified** 2026-12-09 UTC, by `du`: target/ had reached 64 GB (debug/deps 37 GB,
+  debug/incremental 24 GB, release 2.1 GB) because Cargo never removes stale
+  artefacts; `cargo clean` removed 112301 files, 72.4 GiB. A fresh
+  `cargo build --workspace` with the new profile took 2 min 37 s and produced
+  1.9 GB in all (deps 1.3 GB, incremental 0.5 GB); tauros-mcp shrank from 84 MB to
+  22 MB and tauros-mcp-project from 294 MB to 46 MB, and both still carry
+  `.debug_line`. Limits: the old binaries were built from earlier sources, so the
+  size comparison is not like-for-like; backtraces were not exercised.
+
 ## Open decisions
 
 Tracked as tasks, not here. The voice engine is chosen within AGT-004.
