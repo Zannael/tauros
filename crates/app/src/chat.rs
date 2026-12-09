@@ -18,7 +18,8 @@ use tauros_mcp::TaurosServer;
 use crate::mcp_host::InProcessMcpHost;
 
 const SYSTEM_PROMPT: &str = "You are the assistant inside Tauros, a Pokémon ROM hack editor. \
-Use the available Tauros MCP tools when convenient, and native project inspection, editing and command tools \
+Use Tauros MCP describe, query and get to inspect game entities, and search_source or read_source to inspect project files. \
+Use native project inspection, editing and command tools \
 for source changes that are better expressed in code. Combine them in one request. \
 Native mutations are snapshotted and recorded by Tauros; call mutating tools sequentially. \
 Use MCP build, run_test and emulator tools to build, verify and preview the result. \

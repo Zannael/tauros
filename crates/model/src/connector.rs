@@ -19,6 +19,11 @@ use std::path::PathBuf;
 /// - `fingerprint` changes if and only if the connector's source files change.
 pub trait Connector {
     fn info(&self) -> GameInfo;
+    /// Named, project-specific sets of reference constants.
+    fn constant_vocabularies(&self) -> Result<BTreeMap<String, Vec<String>>, ConnectorError> {
+        Ok(BTreeMap::new())
+    }
+
     fn load(&self) -> Result<ProjectSnapshot, ConnectorError>;
     /// Preflight the cumulative final state, including connector engine limits.
     /// Errors must prevent writes; warnings (such as uncertain palette pressure)

@@ -3607,3 +3607,32 @@ inside the guard it measured 45–70 ms, so it was not changed.
 **Limits.** A map edit still parses every `map.json` (about 180 ms debug) because
 warp destinations, groups and new map names are validated against all maps. A
 cached state (option 3) was not attempted.
+
+## Read-only model and source inspection (MCP-005)
+
+**Implementation decisions.** The shared Tauros MCP server exposes
+`describe`, `query` and `get` for trainers, parties, party members, maps,
+events, connections, scenes, species and flags. `describe` uses schemas
+derived from the model and lists the game's capabilities and connector-supplied
+constant vocabularies. Query results contain IDs for follow-up and support
+dotted field filters and bounded pages. Nested records use parent IDs and
+zero-based slots, with events numbered within each event kind, as in the
+editor. Gen 3 reads its reference constants from headers in the open project.
+
+The app and project stdio server attach the same host source reader.
+`search_source` searches tracked and unignored sources for literal line
+matches and `read_source` pages through UTF-8 bytes. The host resolves paths
+against an open project directory descriptor, refusing traversal, Git
+metadata, symlinks and hardlinks. The existing native mutation tools retain
+their snapshot path.
+
+**Verified 2026-12-03 UTC.** The Gen 3 MCP contract on a disposable copy of
+expansion `3796c72` exercised schema discovery, paginated queries and exact
+reads for all nine kinds. It verified weather, music and movement constants,
+the `DIRECTOR` filter, UTF-8 source paging, link and traversal rejection, and
+rejection of write-shaped requests. Both Git HEAD and status stayed unchanged
+during the reads. In the native Tauros chat on an isolated display, a local
+deterministic Codex protocol peer called the real `tauros.query` on an archive
+of the Director project. The tool completed and the chat displayed
+`TRAINER_TAUROS_DIRECTOR` from its result. The copy stayed clean. The
+chat walkthrough used no hosted inference.

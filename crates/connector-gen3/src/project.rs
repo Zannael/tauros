@@ -1235,6 +1235,10 @@ impl Connector for Gen3Connector {
         GameInfo { family: GameFamily::Gen3, engine: self.engine_name(), capabilities: self.capabilities() }
     }
 
+    fn constant_vocabularies(&self) -> Result<BTreeMap<String, Vec<String>>, ConnectorError> {
+        names::constant_vocabularies(&self.root).map_err(|error| ConnectorError::Io(error.to_string()))
+    }
+
     fn load(&self) -> Result<ProjectSnapshot, ConnectorError> {
         Ok(self.state()?.snapshot)
     }

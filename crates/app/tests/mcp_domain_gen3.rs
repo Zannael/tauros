@@ -425,3 +425,206 @@ async fn domain_build_and_run_test_in_docker() {
 
     client.close().await;
 }
+
+#[tokio::test]
+async fn read_tools_contract_against_gen3_project() {
+    use std::os::unix::fs::symlink;
+    use tauros_app::mcp_host::ProjectSession;
+
+    let Some(engine) = pinned_engine() else {
+        eprintln!("skipping MCP-005 contract test: pinned engine not found");
+        return;
+    };
+    let dir = gen3_fixture(&engine, "read");
+    let outside = TempDir::new("outside");
+    let outside_file = outside.path().join("outside.c");
+    fs::write(&outside_file, "OUTSIDE_SENTINEL").unwrap();
+    let fixture_source = dir.path().join("data/tauros_query_fixture.txt");
+    fs::write(&fixture_source, "fixture\nMCP_QUERY_SENTINEL è\n").unwrap();
+    symlink(&outside_file, dir.path().join("data/tauros_link.c")).unwrap();
+    symlink(outside.path(), dir.path().join("data/tauros_external")).unwrap();
+    fs::hard_link(&outside_file, dir.path().join("data/tauros_hardlink.c")).unwrap();
+
+    let project = ProjectSession::open(dir.path(), None, None).unwrap();
+    let mut client = McpClient::start(project.mcp_server()).await;
+    let (failed, trainer) = client
+        .call_tool(
+            "create_trainer",
+            json!({
+                "id": "TRAINER_TAUROS_QUERY_DIRECTOR",
+                "name": "Director",
+                "class": "Leader",
+                "extensions": { "Pic": "Leader Roxanne", "Gender": "Female", "Music": "Female" },
+                "party": [{ "species": "SPECIES_GEODUDE", "level": 12 }],
+            }),
+        )
+        .await;
+    assert!(!failed, "{trainer}");
+    let baseline = git(dir.path(), &["rev-parse", "HEAD"]);
+    let status = git(dir.path(), &["status", "--porcelain"]);
+
+    let listed = client.request("tools/list", json!({})).await;
+    for name in ["describe", "query", "get", "search_source", "read_source"] {
+        let tool = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+    }
+
+    let (failed, description) = client.call_tool("describe", json!({})).await;
+    assert!(!failed, "{description}");
+    assert_eq!(description["game"]["family"], "gen3");
+    let kinds = description["kinds"].as_array().unwrap();
+    assert_eq!(kinds.len(), 9);
+    for kind in kinds {
+        let name = &kind["kind"];
+        assert!(kind["schema"].is_object(), "{kind}");
+        let (failed, page) = client
+            .call_tool("query", json!({"kind": name, "limit": 1}))
+            .await;
+        assert!(!failed, "{page}");
+        let id = page["items"][0]["id"].as_str().unwrap();
+        let (failed, record) = client.call_tool("get", json!({"kind":name, "id":id})).await;
+        assert!(!failed, "{record}");
+        assert_eq!(record["id"], id);
+        assert!(record["entity"].is_object());
+        let next = page["next_offset"].as_u64().unwrap();
+        let (failed, second) = client
+            .call_tool("query", json!({"kind":name, "limit":1, "offset":next}))
+            .await;
+        assert!(!failed, "{second}");
+        assert_ne!(second["items"][0]["id"], id);
+    }
+    for (name, pattern, expected) in [
+        ("weather", "snow", "WEATHER_SNOW"),
+        ("music", "dummy", "MUS_DUMMY"),
+        ("movement", "none", "MOVEMENT_TYPE_NONE"),
+    ] {
+        let (failed, constants) = client
+            .call_tool(
+                "describe",
+                json!({
+                    "vocabulary": name, "contains": pattern, "limit": 10
+                }),
+            )
+            .await;
+        assert!(!failed, "{constants}");
+        assert!(
+            constants["constants"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(expected)),
+            "{constants}"
+        );
+    }
+
+    let (failed, directors) = client
+        .call_tool(
+            "query",
+            json!({
+                "kind": "trainer",
+                "filter": [
+                    {"op":"contains", "field":"id", "value":"director"},
+                    {"op":"eq", "field":"party.members.0.level", "value":12}
+                ]
+            }),
+        )
+        .await;
+    assert!(!failed, "{directors}");
+    assert!(directors["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["id"] == "TRAINER_TAUROS_QUERY_DIRECTOR"));
+
+    let (failed, matches) = client
+        .call_tool(
+            "search_source",
+            json!({
+                "path": "data", "text": "MCP_QUERY_SENTINEL"
+            }),
+        )
+        .await;
+    assert!(!failed, "{matches}");
+    let hit = &matches["matches"][0];
+    assert_eq!(hit["path"], "data/tauros_query_fixture.txt");
+    assert_eq!(hit["line"], 2);
+    let (failed, source) = client
+        .call_tool(
+            "read_source",
+            json!({
+                "path": hit["path"], "offset":hit["offset"], "length": 8
+            }),
+        )
+        .await;
+    assert!(!failed, "{source}");
+    assert_eq!(source["text"], "MCP_QUER");
+    let (failed, source) = client
+        .call_tool(
+            "read_source",
+            json!({
+                "path": hit["path"], "offset":source["next_offset"]
+            }),
+        )
+        .await;
+    assert!(!failed, "{source}");
+    assert_eq!(source["text"], "Y_SENTINEL è\n");
+
+    for path in [
+        "../outside.c",
+        outside_file.to_str().unwrap(),
+        ".git/config",
+        "data/tauros_link.c",
+        "data/tauros_external/outside.c",
+        "data/tauros_hardlink.c",
+    ] {
+        let (failed, body) = client.call_tool("read_source", json!({"path": path})).await;
+        assert!(failed, "read accepted {path}: {body}");
+    }
+    for path in [
+        "..",
+        ".git",
+        "data/tauros_external",
+        "data/tauros_hardlink.c",
+    ] {
+        let (failed, body) = client
+            .call_tool(
+                "search_source",
+                json!({"path": path, "text": "OUTSIDE_SENTINEL"}),
+            )
+            .await;
+        assert!(failed, "search accepted {path}: {body}");
+    }
+    let (failed, matches) = client
+        .call_tool(
+            "search_source",
+            json!({"text":"OUTSIDE_SENTINEL", "path":"data"}),
+        )
+        .await;
+    assert!(!failed, "{matches}");
+    assert!(matches["matches"].as_array().unwrap().is_empty());
+    let unexpected = client.request("tools/call", json!({
+        "name":"read_source", "arguments": {"path":"data/tauros_query_fixture.txt", "content":"replacement"}
+    })).await;
+    assert!(
+        unexpected.get("error").is_some() || unexpected["result"]["isError"] == true,
+        "{unexpected}"
+    );
+    let unsupported = client.request("tools/call", json!({
+        "name":"write_source", "arguments": {"path":"data/tauros_query_fixture.txt", "content":"replacement"}
+    })).await;
+    assert!(
+        unsupported.get("error").is_some() || unsupported["result"]["isError"] == true,
+        "{unsupported}"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture_source).unwrap(),
+        "fixture\nMCP_QUERY_SENTINEL è\n"
+    );
+    assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), baseline);
+    assert_eq!(git(dir.path(), &["status", "--porcelain"]), status);
+    client.close().await;
+}

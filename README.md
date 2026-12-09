@@ -81,6 +81,25 @@ Available in Phase 3 (complete) & Phase 4 (in progress):
   counts, every error (up to 50) and up to 20 distinct warnings, and for tests the
   failing cases first (up to 50, only failures keep shortened output) with full
   totals. A real Emerald build result went from 66 KB (413 warnings) to about 4 KB.
+- **Read-only MCP inspection** (MCP-005) works in the app chat and on the
+  project stdio server. `describe` reports the project's game capabilities,
+  entity schemas and constant vocabularies. Use `describe` with
+  `{"vocabulary":"weather","contains":"snow"}` to look up constants.
+  `query` returns a page of matching IDs, and `get` reads an exact ID in that
+  kind. For example, query with
+  `{"kind":"trainer","filter":[{"op":"contains","field":"id","value":"DIRECTOR"}]}`.
+  Filters combine with AND and support exact JSON equality and
+  case-insensitive substring matching on text, including dotted paths such as
+  `party.members.0.level`. Follow `next_offset` for more results. Parties,
+  members, events and map connections are queryable alongside their parent
+  entities. Event and party member IDs include a zero-based index.
+- **Source inspection** uses `search_source` for literal line matches and
+  `read_source` for pages of UTF-8 bytes from a project-relative source file.
+  A match includes its path, line number and byte offset. Search covers tracked
+  and unignored source files. Reads accept regular files up to 2 MiB. Git
+  metadata, traversal, symlinks and hardlinks are rejected. The read-only tools
+  require no shell call or project snapshot.
+
 - **Phase 3 director's scene end-to-end test** (`crates/app/tests/phase3_director_scene.rs`):
   creates a 3-Pokémon trainer, Poryscript scene with atomic flag allocation and
   no-whiteout battle (`B_FLAG_NO_WHITEOUT = FLAG_TEMP_1`), places the NPC, builds

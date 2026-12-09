@@ -5,6 +5,8 @@
 
 pub mod domain;
 pub mod emulator;
+pub mod model_query;
+pub mod source;
 
 use std::sync::{Arc, Mutex};
 
@@ -34,6 +36,7 @@ pub struct TaurosServer {
     emulator: Option<SharedEmulator>,
     post_build_hook: Option<PostBuildHook>,
     operation_gate: Option<Arc<Mutex<()>>>,
+    sources: Option<Arc<dyn source::ProjectSources>>,
 }
 
 impl Default for TaurosServer {
@@ -44,6 +47,7 @@ impl Default for TaurosServer {
             emulator: None,
             post_build_hook: None,
             operation_gate: None,
+            sources: None,
         }
     }
 }
@@ -62,6 +66,7 @@ impl TaurosServer {
             emulator: None,
             post_build_hook: None,
             operation_gate: None,
+            sources: None,
         }
     }
 
@@ -91,6 +96,28 @@ impl TaurosServer {
     pub fn with_operation_gate(mut self, gate: Arc<Mutex<()>>) -> Self {
         self.operation_gate = Some(gate);
         self
+    }
+
+    pub fn with_project_sources(mut self, sources: Arc<dyn source::ProjectSources>) -> Self {
+        self.sources = Some(sources);
+        self
+    }
+
+    fn with_sources<T: Serialize>(
+        &self,
+        op: impl FnOnce(&dyn source::ProjectSources) -> Result<T, DomainToolError>,
+    ) -> CallToolResult {
+        let _operation = match self.lock_operation() {
+            Ok(lock) => lock,
+            Err(error) => return error,
+        };
+        let Some(sources) = &self.sources else {
+            return tool_error_json(&model_query::error("no_project", "no game project is open"));
+        };
+        match op(sources.as_ref()) {
+            Ok(value) => tool_ok(&value),
+            Err(error) => tool_error_json(&error),
+        }
     }
 
     pub fn operation_gate(&self) -> Option<Arc<Mutex<()>>> {
@@ -193,6 +220,46 @@ impl TaurosServer {
     )]
     fn tauros_status(&self) -> String {
         format!("Tauros {} ready", env!("CARGO_PKG_VERSION"))
+    }
+
+    #[tool(
+        description = "Describe model entity schemas, game capabilities, and named vocabularies. Use vocabulary and contains to page through project constants such as weather, music and movement.",
+        annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+    )]
+    fn describe(&self, Parameters(req): Parameters<model_query::DescribeRequest>) -> CallToolResult {
+        self.with_connector_mut(|connector| model_query::describe(connector, req))
+    }
+
+    #[tool(
+        description = "List model entity IDs with paginated filters. Example: kind trainer and filter [{op:contains,field:id,value:DIRECTOR}]. Use get to read a complete entity.",
+        annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+    )]
+    fn query(&self, Parameters(req): Parameters<model_query::QueryRequest>) -> CallToolResult {
+        self.with_connector_mut(|connector| model_query::query(connector, req))
+    }
+
+    #[tool(
+        description = "Read a complete model entity by kind and exact ID. Use query to discover IDs.",
+        annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+    )]
+    fn get(&self, Parameters(req): Parameters<model_query::GetRequest>) -> CallToolResult {
+        self.with_connector_mut(|connector| model_query::get(connector, req))
+    }
+
+    #[tool(
+        description = "Read a page of a UTF-8 source file inside the open game project. Continue with next_offset. This tool cannot change files.",
+        annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+    )]
+    fn read_source(&self, Parameters(req): Parameters<source::ReadRequest>) -> CallToolResult {
+        self.with_sources(|sources| sources.read(req))
+    }
+
+    #[tool(
+        description = "Search game project sources for a literal substring. Returns matching paths, line numbers and byte offsets for read_source. This tool cannot change files.",
+        annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+    )]
+    fn search_source(&self, Parameters(req): Parameters<source::SearchRequest>) -> CallToolResult {
+        self.with_sources(|sources| sources.search(req))
     }
 
     #[tool(

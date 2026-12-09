@@ -266,6 +266,32 @@ impl Vocabulary {
     }
 }
 
+/// Reference constants available to model consumers, grouped by their use.
+pub fn constant_vocabularies(root: &Path) -> std::io::Result<BTreeMap<String, Vec<String>>> {
+    let mut groups = BTreeMap::new();
+    for (name, header, prefix) in [
+        ("species", Kind::Species.sources().0, Kind::Species.prefix()),
+        ("item", Kind::Item.sources().0, Kind::Item.prefix()),
+        ("move", Kind::Move.sources().0, Kind::Move.prefix()),
+        ("ability", Kind::Ability.sources().0, Kind::Ability.prefix()),
+        ("ai_flag", Kind::AiFlag.sources().0, Kind::AiFlag.prefix()),
+        ("weather", "include/constants/weather.h", "WEATHER"),
+        ("music", "include/constants/songs.h", "MUS"),
+        ("movement", "include/constants/event_object_movement.h", "MOVEMENT_TYPE"),
+        ("object_graphics", "include/constants/event_objects.h", "OBJ_EVENT_GFX"),
+        ("variable", "include/constants/vars.h", "VAR"),
+    ] {
+        match fs::read_to_string(root.join(header)) {
+            Ok(text) => {
+                groups.insert(name.into(), defined_constants(&text, prefix).into_iter().collect());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(std::io::Error::new(error.kind(), format!("{header}: {error}"))),
+        }
+    }
+    Ok(groups)
+}
+
 /// `PREFIX_X = n,` enum members and `#define PREFIX_X ...` lines.
 fn defined_constants(text: &str, prefix: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();

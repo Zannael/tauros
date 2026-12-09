@@ -22,3 +22,4 @@ pub mod view_context;
 
 pub mod shutdown;
 pub mod projects;
+mod project_sources;

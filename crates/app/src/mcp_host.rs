@@ -194,6 +194,7 @@ pub fn reload_project_artifacts(
 /// agent builds and boots is what the window shows.
 pub struct ProjectSession {
     dir: PathBuf,
+    sources: Arc<crate::project_sources::GameSources>,
     connector: Arc<Mutex<Box<dyn Connector + Send>>>,
     emulator: Arc<Mutex<EmuSession>>,
     operation_gate: Arc<Mutex<()>>,
@@ -321,6 +322,8 @@ impl ProjectSession {
     /// Opens `project_dir` with `Gen3Connector` and an `Mgba` session carrying the
     /// Gen 3 boot hook and constants; an already built ROM and `.sym` are loaded.
     pub fn open(project_dir: &Path, toolchain: Option<Toolchain>, base_rom: Option<Vec<u8>>) -> Result<Self, String> {
+        let sources = crate::project_sources::GameSources::open(project_dir)
+            .map_err(|error| format!("cannot open project sources: {error}"))?;
         let connector = Gen3Connector::open(project_dir, toolchain.clone())
             .map_err(|e| format!("failed to open Gen 3 project {}: {e}", project_dir.display()))?;
         let connector: Arc<Mutex<Box<dyn Connector + Send>>> = Arc::new(Mutex::new(Box::new(connector)));
@@ -342,6 +345,7 @@ impl ProjectSession {
         }
         Ok(Self {
             dir: project_dir.to_path_buf(),
+            sources: Arc::new(sources),
             connector,
             emulator: Arc::new(Mutex::new(session)),
             operation_gate: Arc::new(Mutex::new(())),
@@ -394,6 +398,7 @@ impl ProjectSession {
         TaurosServer::with_shared_connector(Arc::clone(&self.connector))
             .with_operation_gate(Arc::clone(&self.operation_gate))
             .with_shared_emulator(self.emulator())
+            .with_project_sources(self.sources.clone())
             .with_post_build_hook(move |session| {
                 reload_project_artifacts(&reload_dir, session)?;
                 *build_sha.lock().unwrap() = session.rom_sha256().map(str::to_owned);
@@ -914,6 +919,7 @@ mod preview_tests {
         let emu = preview_framebuffer::SyntheticFramebuffer(Arc::new(Mutex::new(preview_framebuffer::picture(false, false))));
         let emulator = EmuSession::new(emu).with_rom(vec![9]).unwrap().with_boot_hook(SyntheticBoot(Arc::clone(&calls)));
         let project = ProjectSession { dir: dir.clone(),
+            sources: Arc::new(crate::project_sources::GameSources::open(&dir).unwrap()),
             connector: Arc::new(Mutex::new(Box::new(MemoryConnector::new(snapshot)))),
             emulator: Arc::new(Mutex::new(emulator)), operation_gate: Arc::new(Mutex::new(())),
             cached_layout: Arc::new(Mutex::new(None)),

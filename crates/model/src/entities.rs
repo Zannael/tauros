@@ -1,11 +1,12 @@
 //! Entities shared by every game: trainer, party, map, event, scene, species, flag.
 
 use crate::ids::*;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A game-specific value the common model does not name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Value {
     Bool(bool),
@@ -18,7 +19,7 @@ pub enum Value {
 /// `Mugshot` (expansion) or `requires_flash` (Gen 3 map). Sorted for determinism.
 pub type Extensions = BTreeMap<String, Value>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Trainer {
     pub id: TrainerId,
     pub name: String,
@@ -32,12 +33,12 @@ pub struct Trainer {
     pub extensions: Extensions,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Party {
     pub members: Vec<PartyMember>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PartyMember {
     pub species: SpeciesId,
     pub level: u8,
@@ -51,7 +52,7 @@ pub struct PartyMember {
     pub extensions: Extensions,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Map {
     pub id: MapId,
     pub name: String,
@@ -65,14 +66,14 @@ pub struct Map {
 
 /// Where a map's terrain lives. Tile grids are shared by Gen 1-3; DS 3D maps stay
 /// outside the shared model and are edited by a dedicated editor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MapGeometry {
     Grid { layout: LayoutId, width: u16, height: u16 },
     External { format: String, reference: String },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Position {
     pub x: i32,
     pub y: i32,
@@ -82,7 +83,7 @@ pub struct Position {
 
 /// Map events. Their order within a map matters (it is how scripts refer to them),
 /// so they are addressed by kind and index.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
     Npc {
@@ -121,7 +122,7 @@ pub enum Event {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
     Npc,
@@ -150,7 +151,7 @@ impl Event {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     Up,
@@ -161,7 +162,7 @@ pub enum Direction {
     Emerge,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Connection {
     pub direction: Direction,
     pub offset: i32,
@@ -169,7 +170,7 @@ pub struct Connection {
 }
 
 /// A scripted scene: one labelled script in the game's scripting language.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Scene {
     pub label: ScriptLabel,
     pub map: Option<MapId>,
@@ -177,7 +178,7 @@ pub struct Scene {
     pub source: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScriptLanguage {
     /// Poryscript (`.pory`), compiled by the Poryscript CLI (Gen 3).
@@ -189,14 +190,14 @@ pub enum ScriptLanguage {
 }
 
 /// Species are read-only reference data for validation and pickers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Species {
     pub id: SpeciesId,
     pub name: String,
     pub national_dex: Option<u16>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Flag {
     pub id: FlagId,
     /// Numeric value when the source defines one.

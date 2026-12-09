@@ -36,8 +36,8 @@ fn reply(stream: &mut UnixStream, value: serde_json::Value) -> Result<(), String
     writeln!(stream, "{value}").map_err(|e| e.to_string())
 }
 
-/// Reject traversal, symlinks and Git control files, including absent targets.
-pub fn source_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
+/// Normalize project paths and reject traversal and Git control files.
+pub(crate) fn source_relative(root: &Path, path: &Path) -> Result<PathBuf, String> {
     let path = if path.is_absolute() {
         path.to_owned()
     } else {
@@ -49,7 +49,6 @@ pub fn source_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
     if relative.as_os_str().is_empty() {
         return Err("a source file path is required".into());
     }
-    let mut current = root.to_owned();
     for part in relative.components() {
         let Component::Normal(name) = part else {
             return Err("path traversal is not allowed".into());
@@ -60,6 +59,15 @@ pub fn source_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
         {
             return Err("Git control files are managed by Tauros".into());
         }
+    }
+    Ok(relative.to_path_buf())
+}
+
+/// Reject traversal, symlinks and Git control files, including absent targets.
+pub fn source_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let relative = source_relative(root, path)?;
+    let mut current = root.to_owned();
+    for name in relative.iter() {
         current.push(name);
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() || (meta.is_file() && meta.nlink() > 1) => {
@@ -70,7 +78,7 @@ pub fn source_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
             Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(path)
+    Ok(current)
 }
 
 fn transaction(root: &Path, gate: &Mutex<()>, mut stream: UnixStream) -> Result<(), String> {

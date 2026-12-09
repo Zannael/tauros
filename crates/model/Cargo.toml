@@ -9,6 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
