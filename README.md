@@ -434,6 +434,26 @@ function lives in one place:
   panel holds quick slots, the game state viewers, video layers and audio
   channels, the mGBA log (warnings and errors by default) and ROM details. The
   emulator always starts at normal speed.
+- **Trainers** (APP-002) opens the Emerald trainer table. Search by name or
+  constant, then edit trainer details and party slots, including level, held
+  item, moves, ability, nature, IVs and EVs. New trainers need a unique
+  `TRAINER_` identifier and a portrait (`Pic`), using the expansion's spelling.
+  Bag items, AI flags and moves accept comma-separated constants. The connector
+  preserves format-specific fields and retains its protection for blocks with C
+  comments.
+- **Scripts** (APP-002) opens modelled Poryscript scenes in CodeMirror (MIT).
+  Create a scene with a unique label and choose a map or shared scope. **Compile
+  & save** runs Poryscript and writes the source, generated include and requested
+  new flags in a single change. Compiler errors leave the draft open and the
+  project untouched. **Find references** checks identifier matches in loaded
+  scenes and map event script bindings. Select an identifier in the editor to
+  look it up, or use the scene label. **Open map** takes you to the linked map,
+  where map events can be wired to the scene and previewed through the usual
+  build-and-play flow.
+- Both editors record successful saves as manual changes in History and refuse a
+  save if the entry changed on disk after opening. Existing IDs and scene map
+  associations are fixed. Direct trainer battle launch is tracked under APP-011.
+
 - **Maps** (APP-001 viewer, APP-009 editor): the project's maps grouped as in
   `map_groups.json`, searchable, each drawn from its layout and tilesets as the game
   draws it (2×2 tiles on two layers, flips, 16-colour palettes; no tileset
@@ -535,8 +555,10 @@ block data, the selected event (numbered within its kind, as `destination_warp`
 counts) or the events on the selected tile, overlays and zoom; Emulator the game,
 its state and speed (frame only when paused) and the open tools tab; History the
 selected change; Project the last build and test run started from the window;
-other views only their name. `status` is `current`, `stale` (another map is
-loading) or `unavailable` (no map, no game, no project) with the reason. Values are
+Trainers the active trainer name, identifier and party summary; Scripts the
+scene label and associated map. A form with unsaved edits reports stale context.
+Other views report their name. `status` is `current`, `stale` or `unavailable`
+with the reason. Values are
 one line each, at most 600 characters and 24 items. The chip above the message box
 shows the summary and, on hover, the block; × leaves it out until what you look
 at changes, and the message shows what was sent with it. The block is a snapshot

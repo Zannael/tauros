@@ -19,6 +19,7 @@ pub mod mapgen;
 pub mod map_view;
 pub mod map_edit;
 pub mod view_context;
+pub mod story_edit;
 
 pub mod shutdown;
 pub mod projects;

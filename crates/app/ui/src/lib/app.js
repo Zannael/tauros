@@ -22,8 +22,8 @@ export const VIEWS = [
   { id: 'project', label: 'Project', icon: 'home' },
   { id: 'emulator', label: 'Emulator', icon: 'gamepad' },
   { id: 'maps', label: 'Maps', icon: 'map' },
-  { id: 'trainers', label: 'Trainers', icon: 'user', wip: 'APP-002' },
-  { id: 'scripts', label: 'Scripts', icon: 'code', wip: 'APP-002' },
+  { id: 'trainers', label: 'Trainers', icon: 'user' },
+  { id: 'scripts', label: 'Scripts', icon: 'code' },
   { id: 'graphics', label: 'Graphics', icon: 'image', wip: 'GFX-002' },
   { id: 'mapgen', label: 'Map generator', icon: 'sparkles' },
   { id: 'history', label: 'History', icon: 'history' },
@@ -34,6 +34,9 @@ const tr = (key, params) => get(t)(key, params);
 const ipc = tauriIpc();
 
 export const view = writable('project');
+export const storyRefresh = writable(0);
+export const storySelection = writable(null);
+export const leaveView = writable(null);
 export const paletteOpen = writable(false);
 export const miniGame = writable(false);       // compact game player outside the Emulator view
 export const viewActions = writable([]);       // header actions of the active view
@@ -60,6 +63,7 @@ export const chat = createChat({
     emu.refreshSlots();
     if (get(view) === 'history') history.load();
     maps.reload();
+    storyRefresh.update((revision) => revision + 1);
   },
 });
 voice = createVoice({
@@ -85,10 +89,18 @@ chat.busy.subscribe((busy) => emu.busy.set(busy));
 export const agentOpen = derived(uiPrefs, ($p) => $p.agentOpen);
 export const toggleAgent = () => setPref('agentOpen', !get(uiPrefs).agentOpen);
 
-export function navigate(id) {
+export function navigate(id, selection = null, after = null) {
   const target = VIEWS.find((v) => v.id === id);
   if (!target || target.wip) return;
-  view.set(id);
+  if (get(view) === id) { after?.(); return; }
+  const go = () => {
+    storySelection.set(selection);
+    view.set(id);
+    after?.();
+  };
+  const guard = get(leaveView);
+  if (guard) guard(go);
+  else go();
 }
 
 // The game pauses while nobody can see it, and resumes only if it paused it.
@@ -110,7 +122,7 @@ miniGame.subscribe(syncGameVisibility);
 // Text fields take the keyboard: the backend stops reading game keys while one
 // has focus (or while dictation runs).
 function trackTyping() {
-  const field = (el) => !!el?.matches?.('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])');
+  const field = (el) => !!el?.matches?.('textarea, select, [contenteditable=true], input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])');
   document.addEventListener('focusin', (e) => { if (field(e.target)) ipc.invoke('set_typing', { typing: true }).catch(() => {}); });
   document.addEventListener('focusout', (e) => {
     if (field(e.target) && !field(e.relatedTarget)) ipc.invoke('set_typing', { typing: !!voice.active }).catch(() => {});

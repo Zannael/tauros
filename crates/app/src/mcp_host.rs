@@ -508,6 +508,24 @@ impl ProjectSession {
         Ok(crate::map_edit::EditResult { summary: changes.summary.clone(), commit: applied.commit, touched: applied.touched, map })
     }
 
+    pub fn story_data(&self, kind: crate::story_edit::EditorKind) -> Result<crate::story_edit::EditorData, String> {
+        let _operation = self.read_gate()?;
+        let snapshot = self.connector.lock().map_err(|_| "connector lock poisoned")?.load().map_err(|e| e.to_string())?;
+        Ok(crate::story_edit::EditorData::from_snapshot(kind, snapshot))
+    }
+
+    pub fn story_save(&self, edit: crate::story_edit::EditorSave) -> Result<tauros_model::Applied, String> {
+        let _operation = self.edit_gate()?;
+        let mut connector = self.connector.lock().map_err(|_| "connector lock poisoned")?;
+        crate::story_edit::save(connector.as_mut(), edit)
+    }
+
+    pub fn story_references(&self, symbol: &str) -> Result<Vec<crate::story_edit::Reference>, String> {
+        let _operation = self.read_gate()?;
+        let snapshot = self.connector.lock().map_err(|_| "connector lock poisoned")?.load().map_err(|e| e.to_string())?;
+        Ok(crate::story_edit::references(snapshot, symbol))
+    }
+
     /// One edit of `map` from the Maps view (APP-009), recorded as a manual change.
     pub fn edit_map(&self, map: &str, edit: &crate::map_edit::MapEdit) -> Result<crate::map_edit::EditResult, String> {
         let _operation = self.edit_gate()?;

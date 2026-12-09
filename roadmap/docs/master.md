@@ -3608,6 +3608,34 @@ inside the guard it measured 45–70 ms, so it was not changed.
 warp destinations, groups and new map names are validated against all maps. A
 cached state (option 3) was not attempted.
 
+## Trainer and Poryscript scene editors (APP-002)
+
+**Implementation decisions.** Trainers and Scripts share a catalogue and an
+explicit save flow. Each save compares the editor's original model entity with
+the current project entity under the project operation gate, then applies a
+Human change set through the Gen 3 connector. Trainer forms retain extensions,
+including fields outside the form. Scripts edits modelled Poryscript scenes
+with CodeMirror 6.0.2 (MIT, npm lockfile). A scene can be shared or assigned to a
+map on creation. Source, generated include, registration and requested flags
+are written together after compilation. The reference lookup covers exact
+identifier tokens in loaded scenes and map event script bindings. Agent view
+context includes the trainer and party summary or the scene and map, with
+unsaved state labelled stale. Direct battle launch depends on an emulator
+operation tracked in APP-011.
+
+**Verified 2026-12-03 UTC.** In the native app on an isolated 1280×720 display,
+searched for Roxanne's trainer ID, changed the lead's level from 12 to 13 and
+confirmed the one-line party diff and Human provenance. Created and compiled a
+shared scene from Scripts, verified the three committed paths and reopened it
+in a fresh app instance. A syntax error showed the source path and line while
+the draft stayed open and the project stayed clean. The discard dialog kept a
+modified draft on Cancel and switched to Trainers on Discard. On a disposable
+copy of expansion
+`3796c72`, the editor integration tests also verified trainer creation, trainer
+party roundtrip, stale and duplicate rejection, a map-associated scene edit
+with atomic flag allocation, syntax diagnostics without a write, and the
+scene symbol in the Docker-built ROM.
+
 ## Read-only model and source inspection (MCP-005)
 
 **Implementation decisions.** The shared Tauros MCP server exposes

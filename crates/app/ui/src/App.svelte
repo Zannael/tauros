@@ -13,6 +13,7 @@
   import HistoryView from './views/HistoryView.svelte';
   import MapgenView from './views/MapgenView.svelte';
   import MapsView from './views/MapsView.svelte';
+  import StoryView from './views/StoryView.svelte';
   import SettingsView from './views/SettingsView.svelte';
   import { VIEWS, view, miniGame, paletteOpen, agentOpen, toggleAgent, emu, start } from './lib/app.js';
   import { isTextField } from './lib/keys.js';
@@ -60,6 +61,8 @@
         {#if $view === 'project'}<ProjectView />
         {:else if $view === 'emulator'}<EmulatorView />
         {:else if $view === 'maps'}<MapsView />
+        {:else if $view === 'trainers' || $view === 'scripts'}
+          {#key $view}<StoryView kind={$view} />{/key}
         {:else if $view === 'history'}<HistoryView />
         {:else if $view === 'mapgen'}<MapgenView />
         {:else if $view === 'settings'}<SettingsView />{/if}

@@ -836,6 +836,23 @@ fn map_view(app: tauri::State<'_, App>, map: String) -> Result<tauros_app::map_v
     app.project.as_ref().ok_or("no game project is open")?.map_view(&map)
 }
 
+#[tauri::command(async)]
+fn story_data(app: tauri::State<'_, App>, kind: tauros_app::story_edit::EditorKind) -> Result<tauros_app::story_edit::EditorData, String> {
+    app.project.as_ref().ok_or("no game project is open")?.story_data(kind)
+}
+
+#[tauri::command(async)]
+fn story_save(app: tauri::State<'_, App>, edit: tauros_app::story_edit::EditorSave) -> Result<tauros_model::Applied, String> {
+    let project = app.project.as_ref().ok_or("no game project is open")?;
+    if app.chat.busy() { return Err("the agent is working; wait for it or stop it".into()); }
+    project.story_save(edit)
+}
+
+#[tauri::command(async)]
+fn story_references(app: tauri::State<'_, App>, symbol: String) -> Result<Vec<tauros_app::story_edit::Reference>, String> {
+    app.project.as_ref().ok_or("no game project is open")?.story_references(&symbol)
+}
+
 /// One edit of `map` from the Maps view (APP-009): paint, events, resize. Validated,
 /// snapshotted and recorded as a manual change; refused while the agent works.
 #[tauri::command(async)]
@@ -1202,6 +1219,9 @@ fn main() {
             boot_point_check,
             map_view,
             map_edit,
+            story_data,
+            story_save,
+            story_references,
             map_create,
             map_metatiles,
             map_options,

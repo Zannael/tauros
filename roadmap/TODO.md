@@ -504,12 +504,20 @@ contracts live in [docs/master.md](docs/master.md). The derived
   Completion: In the built UI at 1000, 1280 and 1920 px windows with the agent panel open, the Maps and Emulator headers stay on one row and the hidden actions are in ⋯ with their state; the Maps canvas shows the whole map centred without scrollbars; UI tests pass.
   Verification: 2026-12-02 UTC: built UI with a mocked Tauri API in the built-in browser at 1280×800: Maps header 126 px before (actions on two rows, map at 2× overflowing the 460 px canvas with scrollbars), 53 px after with zoom, overlays, list, details, follow and live map in ⋯ (zoom and overlay commands checked as set) and the map at Fit (1.5×) centred without scrollbars; at 1000×700 Maps keeps the tools, Build & play and ⋯ on one row (53 px) and Emulator one row (52 px); at 1920×1000 all 11 Maps actions show on one row. A defect found there and fixed: switching views while a fit ran dropped the new fit (Emulator stayed on two rows); a newer fit now takes over. `npm --prefix crates/app/ui test` 69 passed. Limits: checked with the mock in the built-in browser, not in the Tauri window; Fit uses half steps from 1× (smaller maps may leave space), and Fit is now the default zoom.
 
-- [ ] **Not started** **APP-002** Trainer and scene editor.
+- [x] **Done** **APP-002** Trainer and scene editor.
   Depends on: `G3-002`, `G3-004`, `EMU-004`, `APP-006`.
   Responsible: Agent
-  Owner: unassigned
-  Scope: Forms for trainers, parties and Poryscript scenes through the model. Refs: plan §"Layered roadmap toward the beta" (Phase 5).
+  Owner: Codex
+  Scope: Search, create and edit trainers and their parties through the model, preserving existing format-specific fields. Browse, create and edit Poryscript scenes in CodeMirror, with map association on creation, compiler feedback, flag allocation, reference lookup and agent view context. Use the existing Project build and Maps preview controls. Direct battle launch requires a separate emulator operation (APP-011). Refs: plan §"Layered roadmap toward the beta" (Phase 5).
   Completion: Edits roundtrip and build; scene compiles with Poryscript.
+  Verification: 2026-12-03 UTC: Both APP-002 integration tests passed on disposable copies of pinned expansion 3796c72. The Docker case created a trainer, roundtripped Roxanne's level and held item, created and edited a Route 101 Poryscript scene with a flag, rejected invalid source without allocating its flag or recording a commit, and built the ROM with the scene symbol present. The other test reopened the trainer in a fresh session and verified stale and duplicate saves are refused. Native Tauros at 1280×720 saved Roxanne's level as one line with Human provenance, compiled and reopened a shared scene, showed a syntax error with its path and line while leaving the draft open and Git clean, and verified Cancel and Discard on navigation. UI build and tests, Clippy for tauros-app, 126 Python tests (2 skipped), roadmap, privacy and whitespace checks passed. The full Rust workspace run was interrupted; its two recorder tests that reported ExecutableFileBusy passed on a serial rerun. Limits: direct battle launch is APP-011.
+
+- [ ] **Not started** **APP-011** Try an edited trainer battle in the emulator.
+  Depends on: `APP-002`, `EMU-004`.
+  Responsible: Agent
+  Owner: unassigned
+  Scope: Implement the Trainers view's accepted Try the battle action (design brief, Accepted direction). Launch the selected saved trainer in the shared emulator without leaving persistent battle harness edits in the game project. Refs: plan §"Layered roadmap toward the beta" (Phase 5).
+  Completion: The trainer selected in the editor starts with the expected party in the shared preview; the source tree is unchanged by launching the battle.
 
 - [x] **Done** **APP-003** Emulator panel integrated with the editor.
   Depends on: `EMU-003`, `EMU-004`, `G3-005`.
@@ -742,7 +750,7 @@ Each H2 section of the plan maps to the tasks that satisfy it.
 - plan §"Summary": `FND-002`, `RES-001`, `MOD-001`, `MCP-002`, `AGT-002`, `APP-005`.
 - plan §"Layered architecture": `FND-001`, `MOD-001`, `MCP-002`, `MCP-005`, `AGT-008`, `EMU-001`, `APP-003`, `APP-006`, `APP-007`, `AGT-012`.
 - plan §"Decisions made": `RES-001`, `RES-002`, `RES-003`, `DEC-001`, `DEC-002`, `FND-001`, `MCP-001`, `AGT-001`, `AGT-002`, `AGT-004`, `AGT-008`, `EMU-004`.
-- plan §"Layered roadmap toward the beta": Phase 0 `FND-001`, `FND-002`, `RES-001`; Phase 1 `MOD-001`, `G3-001`, `G3-002`, `G3-003`, `G3-004`, `G3-005`, `G3-006`, `G3-007`, `G3-008`, `G3-009`, `G3-010`, `G3-011`, `G3-012`; Phase 3 design `VER-001`; Phase 2 `EMU-001`, `EMU-002`, `EMU-003`, `EMU-004`, `EMU-005`, `EMU-006`; Phase 3 `MCP-001`, `MCP-002`, `MCP-003`, `MCP-004`, `MCP-006`; Phase 4 `AGT-001`, `AGT-002`, `AGT-003`, `AGT-004`, `AGT-005`, `AGT-006`, `AGT-007`, `AGT-008`, `AGT-009`, `AGT-010`, `AGT-011`; Phase 5 `APP-006`, `APP-001`, `APP-009`, `APP-010`, `APP-002`, `APP-003`, `APP-004`, `APP-005`, `APP-008`, `MCP-005`; Phase 6 `GFX-001`, `GFX-002`, `GFX-003`, `GFX-004`.
+- plan §"Layered roadmap toward the beta": Phase 0 `FND-001`, `FND-002`, `RES-001`; Phase 1 `MOD-001`, `G3-001`, `G3-002`, `G3-003`, `G3-004`, `G3-005`, `G3-006`, `G3-007`, `G3-008`, `G3-009`, `G3-010`, `G3-011`, `G3-012`; Phase 3 design `VER-001`; Phase 2 `EMU-001`, `EMU-002`, `EMU-003`, `EMU-004`, `EMU-005`, `EMU-006`; Phase 3 `MCP-001`, `MCP-002`, `MCP-003`, `MCP-004`, `MCP-006`; Phase 4 `AGT-001`, `AGT-002`, `AGT-003`, `AGT-004`, `AGT-005`, `AGT-006`, `AGT-007`, `AGT-008`, `AGT-009`, `AGT-010`, `AGT-011`; Phase 5 `APP-006`, `APP-001`, `APP-009`, `APP-010`, `APP-002`, `APP-011`, `APP-003`, `APP-004`, `APP-005`, `APP-008`, `MCP-005`; Phase 6 `GFX-001`, `GFX-002`, `GFX-003`, `GFX-004`.
 - plan §"Rules for the agents writing the code": `GOV-002`, `AGT-008`, `G3-001`, `G3-002`, `G3-003`, `G3-006`, `G3-009`, `G3-010`, `G3-011`, `EMU-005`, `MCP-004`, `APP-005`, `FND-001`, `DEC-001`.
 - plan §"Mature tools to integrate as they are": `FND-002`, `G3-003`, `G3-004`, `G3-005`, `GB-001`.
 - plan §"Young projects to take ideas from": `RES-001`, `DOC-001`, `VER-001`, `G3-007`, `DEC-002`, `MCP-003`, `GFX-003`.

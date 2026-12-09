@@ -12,5 +12,8 @@
     "@sveltejs/vite-plugin-svelte": "7.3.2",
     "svelte": "5.59.2",
     "vite": "8.4.0"
+  },
+  "dependencies": {
+    "codemirror": "6.0.2"
   }
 }
